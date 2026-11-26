@@ -1,0 +1,252 @@
+# Job Market Radar — Sprint Plan
+
+> Biến pipeline P2 (Job-Market-Pipeline-cloud) thành sản phẩm web **public**: xu hướng tuyển kỹ sư toàn cầu và job remote cho sinh viên VN, upload CV để match job.
+
+**Team:** 1 dev (Hehe) · **Thời lượng:** 4 sprint × 1 tuần · **Bắt đầu:** 30/11/2026 → **Demo:** 27/12/2026
+**Giả định capacity:** ~20h/tuần (học + FCJ + khóa luận song song) → plan ở mức **~15h/tuần (75%)**, 5h buffer.
+**Đơn vị ước lượng:** giờ (h).
+
+## Điều chỉnh sau khi kiểm tra dữ liệu (26/11/2026)
+
+| Plan gốc | Thực tế | Quyết định |
+|---|---|---|
+| "Thị trường IT VN" | Nguồn là API ATS quốc tế; TopCV/ITviec không có API công khai | Định vị: **xu hướng tuyển kỹ sư toàn cầu + job remote** |
+| Gold có skill, lương, description | Chưa có | Bước 0 ở repo pipeline: thêm `job_detail` + `skill_demand` (đã chạy thật 26/11) |
+| Lương theo level | 38% tin có lương, 19% ghi rõ theo năm; Gold không có level | Level tách từ title; API trả kèm `coverage`; level < 5 tin không hiện percentile |
+| Loader đọc parquet Gold từ S3 | Gold là Iceberg: đọc file trực tiếp lẫn file cũ, bỏ qua snapshot đã pin | Loader đọc marker + Athena `FOR VERSION AS OF`, dùng reader role chỉ đọc |
+| `trend_snapshots` tổng hợp theo tuần | Gold có `skill_demand` theo ngày | Lưu theo ngày, API gom theo tuần (ISO, thứ Hai) |
+
+---
+
+## 0. Tech stack chốt
+
+| Lớp | Công nghệ | Ghi chú |
+|---|---|---|
+| Backend | ASP.NET Core 9 Web API (Minimal API) | *API chính* |
+| ORM | EF Core 9 + Npgsql + `Pgvector.EntityFrameworkCore` | *map bảng + vector* |
+| DB | PostgreSQL 16 + pgvector (local: Docker, cloud: RDS) | |
+| Cache / rate limit | Redis (local: Docker, cloud: ElastiCache hoặc Upstash free) | |
+| AI | Amazon Bedrock — Titan Embeddings v2 + Claude Haiku / Nova Lite | *embedding + tách skill* |
+| Frontend | Blazor WebAssembly (toàn C#) | *host tĩnh trên S3 + CloudFront* |
+| Hosting API | AWS App Runner (container) | *đơn giản hơn ECS* |
+| Observability | OpenTelemetry → CloudWatch / Aspire Dashboard local | |
+| CI/CD | GitHub Actions | |
+
+## 1. Cấu trúc repo
+
+```
+job-market-radar/
+├─ src/
+│  ├─ Radar.Api/              # ASP.NET Core API (Endpoints/, Services/)
+│  ├─ Radar.Domain/           # Entities: Job, Skill, JobSkill, TrendSnapshot, RoleDemand, LoadRun
+│  ├─ Radar.Infrastructure/   # DbContext, Migrations
+│  ├─ Radar.Loader/           # Console app: Gold (marker + Athena) → Postgres
+│  └─ Radar.Web/              # Blazor WASM (Sprint 2)
+├─ tests/Radar.Tests/         # xUnit + Testcontainers + WebApplicationFactory
+├─ infra/docker-compose.yml
+├─ scripts/gold-env.ps1       # lấy cấu hình Gold từ Terraform output của repo pipeline
+├─ .github/workflows/ci.yml
+└─ PLAN.md
+```
+
+---
+
+## Sprint 1 (30/11 – 06/12): Dữ liệu vào DB + API Trends
+
+**Sprint Goal:** Gọi `GET /api/trends` ở local trả về top skill & lương thật từ dữ liệu P2.
+
+| P | Task | Est | Trạng thái |
+|---|---|---|---|
+| P0 | 1.1 Setup solution + docker-compose | 2h | Code xong |
+| P0 | 1.2 Thiết kế schema + EF migrations | 3h | Code xong (migration `Init`) |
+| P0 | 1.3 Radar.Loader: Gold → Postgres | 4h | Code xong; dry-run với Gold thật OK |
+| P0 | 1.4 Bảng `trend_snapshots` | 2h | Code xong (theo ngày, từ `skill_demand`) |
+| P0 | 1.5 Endpoints `/api/trends`, `/api/jobs` | 3h | Code xong (+ `/api/trends/salary`, `/api/roles`, `/health`) |
+| P1 | 1.6 Redis cache cho trends | 1h | Code xong; cần số benchmark |
+| P2 | 1.7 Integration test với Testcontainers | 2h | Viết xong; cần Docker để chạy |
+
+### Checklist còn lại (cần Docker)
+- [ ] `docker compose -f infra/docker-compose.yml up -d` chạy OK
+- [ ] `dotnet test`: 8 integration test pass
+- [ ] Loader load thật 2 lần liên tiếp → lần 2 bỏ qua, số dòng `jobs` không đổi
+- [ ] `--force` → toàn bộ "unchanged"
+- [ ] Top 20 skill tuần gần nhất < 50ms; gọi lần 2 nhanh hơn (ghi `docs/benchmark.md`)
+- [ ] Scalar mở được ở `/scalar/v1`
+
+**Definition of Done S1:** code merge vào `main`, `README` có hướng dẫn chạy local, demo được 3 endpoint.
+
+---
+
+## Sprint 2 (07/12 – 13/12): Frontend + Deploy public
+
+**Sprint Goal:** Có link public (domain riêng) hiển thị dashboard thị trường.
+
+| P | Task | Est | Phụ thuộc |
+|---|---|---|---|
+| P0 | 2.1 Blazor WASM: trang Dashboard | 5h | S1 |
+| P0 | 2.2 Dockerfile API + App Runner | 3h | S1 |
+| P0 | 2.3 RDS Postgres (free tier) + chạy migration | 2h | — |
+| P0 | 2.4 S3 + CloudFront cho frontend, domain + HTTPS | 2h | 2.1 |
+| P1 | 2.5 GitHub Actions: build, test, deploy | 3h | 2.2 |
+| P2 | 2.6 Landing page song ngữ VI/EN | 2h | 2.1 |
+| | **Tổng** | **17h** (P0+P1 = 15h) | |
+
+### 2.1 Dashboard
+- Biểu đồ: top skill (bar), xu hướng 8 tuần (line), lương theo level (box/bar, kèm tỷ lệ phủ). Thư viện: `ApexCharts.Blazor`
+- Bộ lọc: role family, khoảng thời gian, remote
+- [ ] Có loading state & empty state
+- [ ] Responsive trên mobile
+
+### 2.2 Deploy API
+- Dockerfile multi-stage (`sdk:9.0` build → `aspnet:9.0` runtime)
+- Push ECR → App Runner; connection string lấy từ **Secrets Manager** (*không hard-code*)
+- Health check `GET /health`
+- [ ] `curl https://api.<domain>/health` → 200
+
+### 2.3 RDS
+- `db.t4g.micro`, bật extension: `CREATE EXTENSION vector;`
+- Security group chỉ cho App Runner VPC connector truy cập
+- [ ] Loader chạy được vào RDS
+
+### 2.4 Frontend hosting
+- `dotnet publish -c Release` → sync `wwwroot` lên S3, CloudFront + ACM cert
+- CORS ở API chỉ cho domain frontend
+- [ ] Mở `https://<domain>` thấy dashboard có dữ liệu thật
+
+### 2.5 CI/CD
+- `ci.yml`: on PR → build + test; on push `main` → build image, push ECR, deploy App Runner, sync S3, invalidate CloudFront
+- Dùng **OIDC** GitHub → AWS (*không lưu access key*)
+- [ ] Merge PR → site tự cập nhật
+
+**DoD S2:** link public chạy, gửi cho 3 bạn trong chương trình dùng thử, ghi feedback vào `docs/feedback.md`.
+
+---
+
+## Sprint 3 (14/12 – 20/12): CV Matcher (tính năng "wow")
+
+**Sprint Goal:** Upload CV PDF → nhận top 10 job phù hợp + danh sách skill còn thiếu, trong < 10s.
+
+| P | Task | Est | Phụ thuộc |
+|---|---|---|---|
+| P0 | 3.1 Bật Bedrock + BedrockClient (embedding, chat) | 2h | — |
+| P0 | 3.2 Backfill embedding cho jobs | 2h | 3.1 |
+| P0 | 3.3 `POST /api/cv/match`: PDF → text → skills | 4h | 3.1 |
+| P0 | 3.4 Hybrid search (BM25 + vector, RRF) | 3h | 3.2 |
+| P0 | 3.5 Skill gap + trang CV Matcher UI | 3h | 3.3, 3.4 |
+| P1 | 3.6 Stream tiến trình bằng SSE | 2h | 3.5 |
+| | **Tổng** | **16h** (P0 = 14h) | |
+
+### 3.1 Bedrock
+- Request model access: Titan Text Embeddings V2, Claude Haiku (hoặc Nova Lite) ở region `us-east-1`/`ap-southeast-1`
+- Package: `AWSSDK.BedrockRuntime`; dùng `InvokeModel` (embedding) và `Converse` (tách skill)
+- [ ] Unit test gọi thật 1 lần, log token & latency
+
+### 3.2 Backfill
+- Batch 50 job/lần, chỉ embed job có `embedding IS NULL` (Loader đã tự đặt NULL khi description đổi)
+- [ ] 100% job active có embedding; ghi chi phí ước tính vào `docs/cost.md`
+
+### 3.3 CV endpoint
+- Nhận `multipart/form-data`, giới hạn 2MB, chỉ PDF; trích text bằng `UglyToad.PdfPig`
+- Prompt Haiku trả **JSON** `{ "skills": [], "level": "", "years": 0 }` → validate, retry 1 lần nếu JSON hỏng; skill chuẩn hoá về đúng 83 tên trong bảng `skills`
+- **Không lưu file CV**; chỉ lưu SHA-256 hash + kết quả vào Redis 24h (*CV trùng không gọi AI lần 2*)
+- Thông báo quyền riêng tư: CV được gửi qua Bedrock để phân tích, không lưu (Nghị định 13/2023)
+- [ ] CV mẫu ở `tests/fixtures/` trả skill hợp lý
+
+### 3.4 Hybrid search
+```sql
+-- vector: 50 job gần nhất theo ngữ nghĩa
+SELECT id, row_number() OVER (ORDER BY embedding <=> @q) AS r FROM jobs WHERE is_active ORDER BY embedding <=> @q LIMIT 50;
+-- keyword: 50 job khớp từ khoá nhất (search_vector đã có sẵn từ Sprint 1)
+SELECT id, row_number() OVER (ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', @kw)) DESC) AS r
+FROM jobs WHERE is_active AND search_vector @@ websearch_to_tsquery('english', @kw) LIMIT 50;
+```
+- Gộp bằng **Reciprocal Rank Fusion**: `score = Σ 1/(60 + rank)` (*trộn 2 bảng xếp hạng*)
+- [ ] So sánh 5 CV: vector-only vs hybrid → ghi nhận xét vào `docs/adr/002-hybrid-search.md`
+
+### 3.5 Skill gap
+- Với top 10 job: đếm skill yêu cầu (bảng `job_skills`) mà CV chưa có → "Thiếu Docker (7/10 job), Kafka (4/10)"
+- UI: kéo-thả PDF, thanh tiến trình, card job + badge skill thiếu
+- [ ] End-to-end < 10s trên link public
+
+**DoD S3:** demo video 1 phút (upload CV → kết quả), đăng lên README.
+
+---
+
+## Sprint 4 (21/12 – 27/12): Production-ready + số liệu
+
+**Sprint Goal:** Hệ thống chịu được spam & tải, có số liệu thật để viết bài System Design.
+
+| P | Task | Est | Phụ thuộc |
+|---|---|---|---|
+| P0 | 4.1 Rate limiting (IP) bằng Redis | 2h | — |
+| P0 | 4.2 Budget guard + AWS Budgets alarm | 2h | — |
+| P0 | 4.3 OpenTelemetry: trace HTTP → DB → Bedrock | 3h | — |
+| P0 | 4.4 Load test k6 + ghi kết quả | 3h | 4.1 |
+| P1 | 4.5 Lịch chạy Loader hàng ngày (EventBridge, sau khi pipeline publish) | 2h | — |
+| P1 | 4.6 Bài viết System Design (#15) | 3h | 4.4 |
+| | **Tổng** | **15h** | |
+
+### 4.1 Rate limit
+- `/api/cv/match`: **5 lần/IP/ngày**; `/api/trends`: 60 req/phút
+- Redis sliding window (dùng chung khi App Runner scale nhiều instance); trả `429` + header `Retry-After`
+- Khi Redis lỗi: **fail-closed** cho CV (chặn), **fail-open** cho trends (cho qua) → ghi ADR
+- [ ] Test: lần gọi thứ 6 nhận 429
+
+### 4.2 Budget guard
+- Đếm token Bedrock theo ngày trong Redis; vượt ngưỡng (vd 200k token/ngày) → tắt CV Matcher, hiện thông báo thân thiện
+- AWS Budgets: email cảnh báo ở $10 và $20
+- [ ] Giả lập vượt ngưỡng → UI hiện "Hết lượt hôm nay"
+
+### 4.3 Tracing
+- `OpenTelemetry.Extensions.Hosting` + instrumentation ASP.NET Core, Npgsql, HttpClient; span thủ công cho Bedrock (ghi model, token, latency)
+- Local: .NET Aspire Dashboard; cloud: CloudWatch / X-Ray
+- [ ] Xem được 1 trace đầy đủ cho 1 lượt CV match
+
+### 4.4 Load test
+```js
+// tests/load/trends.js — chạy: k6 run tests/load/trends.js
+import http from 'k6/http';
+export const options = { stages: [{ duration: '1m', target: 200 }, { duration: '2m', target: 500 }] };
+export default () => http.get('https://api.<domain>/api/trends?role=backend');
+```
+- Ghi: RPS, p50/p95/p99, % lỗi, CPU/RAM App Runner, điểm bắt đầu gục
+- [ ] `docs/benchmark.md` có bảng số liệu + nhận xét
+
+### 4.6 Bài viết
+- Sơ đồ kiến trúc, 3 ADR (hybrid search, rate-limit fail mode, App Runner vs ECS), benchmark, chi phí/tháng, **chi phí cho mỗi lượt CV match**
+- Đăng LinkedIn/Viblo + gắn vào README
+
+---
+
+## Rủi ro
+
+| Rủi ro | Ảnh hưởng | Cách xử lý |
+|---|---|---|
+| Lương chỉ có ở ~38% tin, chủ yếu big tech Mỹ | Dashboard lương lệch | Luôn hiện tỷ lệ phủ + ghi chú "không phải mặt bằng thị trường" |
+| Chưa được cấp quyền dùng model Bedrock | Trễ S3 | Request access ngay **ngày 1 S1** |
+| Chi phí AWS vượt credit | Phải tắt site | Budgets alarm, free tier, App Runner pause khi không demo |
+| Bị spam CV | Đốt tiền | Rate limit + budget guard (làm S4, nhưng có thể kéo lên S3) |
+| Gold đổi schema | Loader hỏng | Loader kiểm tra marker đủ 4 bảng; test contract trong `GoldRowTests` |
+| Ổ đĩa máy dev gần đầy | Không chạy được Docker/NuGet | NuGet cache ở `D:\tools\nuget`; dọn ổ C trước khi kéo image |
+| Lịch FCJ/khóa luận dồn | Trễ sprint | Cắt P1/P2 trước, giữ P0 |
+
+## Definition of Done (chung)
+- [ ] Code ở `main`, CI xanh
+- [ ] Có ít nhất 1 test cho logic mới
+- [ ] README / docs cập nhật
+- [ ] Chạy được trên link public (từ S2 trở đi)
+- [ ] Không có secret trong repo (account ID chỉ nằm trong biến môi trường)
+
+## Mốc thời gian
+
+| Ngày | Sự kiện |
+|---|---|
+| 30/11 | Bắt đầu S1 · **request Bedrock access** |
+| 06/12 | Demo S1 (local) + tự retro 15 phút |
+| 13/12 | Link public đầu tiên |
+| 20/12 | CV Matcher live + video demo |
+| 27/12 | Benchmark + bài System Design · Retro tổng |
+
+## Retro mỗi tuần (ghi vào `docs/retro.md`)
+- Làm được gì / không kịp gì, vì sao?
+- Ước lượng lệch bao nhiêu giờ? → chỉnh capacity sprint sau
