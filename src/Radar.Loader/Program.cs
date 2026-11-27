@@ -27,7 +27,23 @@ using var cancel = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
 try
 {
-    var snapshot = await host.Services.GetRequiredService<IGoldSource>().ReadAsync(cancel.Token);
+    var source = host.Services.GetRequiredService<IGoldSource>();
+    var publication = await source.ReadPublicationAsync(cancel.Token);
+
+    using var scope = host.Services.CreateScope();
+    var loader = scope.ServiceProvider.GetRequiredService<PostgresLoader>();
+    if (!dryRun)
+    {
+        await scope.ServiceProvider.GetRequiredService<RadarDbContext>().Database.MigrateAsync(cancel.Token);
+        // Decide from the marker alone, before any Athena query: a retry of a loaded run costs seconds.
+        if (await loader.SkipReasonAsync(publication, force, cancel.Token) is { } reason)
+        {
+            log.LogInformation("Nothing to do: {Reason}. Use --force to reload.", reason);
+            return 0;
+        }
+    }
+
+    var snapshot = await source.ReadTablesAsync(publication, cancel.Token);
     log.LogInformation("Gold {Date}: {Jobs} jobs, {Skills} skill-demand rows, {Roles} role-demand rows",
         snapshot.Publication.SnapshotDate, snapshot.Jobs.Count, snapshot.SkillDemand.Count, snapshot.RoleDemand.Count);
     if (dryRun)
@@ -36,10 +52,7 @@ try
         return 0;
     }
 
-    using var scope = host.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<RadarDbContext>();
-    await db.Database.MigrateAsync(cancel.Token);
-    var result = await scope.ServiceProvider.GetRequiredService<PostgresLoader>().LoadAsync(snapshot, force, cancel.Token);
+    var result = await loader.LoadAsync(snapshot, force, cancel.Token);
     if (result.Skipped)
         log.LogInformation("Nothing to do: {Reason}. Use --force to reload.", result.Reason);
     else

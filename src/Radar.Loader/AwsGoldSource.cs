@@ -11,20 +11,22 @@ namespace Radar.Loader;
 
 public interface IGoldSource
 {
-    Task<GoldSnapshot> ReadAsync(CancellationToken ct);
+    /// <summary>The latest trusted publication: three small S3 reads, no Athena query.</summary>
+    Task<GoldPublication> ReadPublicationAsync(CancellationToken ct);
+
+    /// <summary>The publication's tables at their pinned versions.</summary>
+    Task<GoldSnapshot> ReadTablesAsync(GoldPublication publication, CancellationToken ct);
 }
 
 /// <summary>Reads the published Gold snapshot: marker from S3, tables from Athena at the pinned versions.</summary>
-public sealed class AwsGoldSource(GoldOptions options, ILogger<AwsGoldSource> log) : IGoldSource
+public sealed class AwsGoldSource(GoldOptions options, ILogger<AwsGoldSource> log) : IGoldSource, IDisposable
 {
-    public async Task<GoldSnapshot> ReadAsync(CancellationToken ct)
-    {
-        options.Validate();
-        var region = RegionEndpoint.GetBySystemName(options.Region);
-        var credentials = await CredentialsAsync(region, ct);
-        using var s3 = credentials is null ? new AmazonS3Client(region) : new AmazonS3Client(credentials, region);
-        using var athena = credentials is null ? new AmazonAthenaClient(region) : new AmazonAthenaClient(credentials, region);
+    private AmazonS3Client? _s3;
+    private AmazonAthenaClient? _athena;
 
+    public async Task<GoldPublication> ReadPublicationAsync(CancellationToken ct)
+    {
+        var (s3, _) = await ClientsAsync(ct);
         var marker = await GetTextAsync(s3, "state/pipeline/latest.json", ct);
         var silver = await GetTextAsync(s3, "state/silver/latest.json", ct);
         var runId = System.Text.Json.JsonDocument.Parse(marker).RootElement.GetProperty("run_id").GetString();
@@ -32,9 +34,15 @@ public sealed class AwsGoldSource(GoldOptions options, ILogger<AwsGoldSource> lo
         var publication = GoldPublication.Parse(marker, silver, manifest);
         log.LogInformation("Publication {Run} for {Date}, ingested {Age:F1} h ago", publication.RunId,
             publication.SnapshotDate, (DateTimeOffset.UtcNow - publication.IngestedAt).TotalHours);
+        return publication;
+    }
 
+    public async Task<GoldSnapshot> ReadTablesAsync(GoldPublication publication, CancellationToken ct)
+    {
+        var (s3, athena) = await ClientsAsync(ct);
         var runner = new AthenaRunner(athena, s3, options, log);
-        // Athena's own execution time dominates, so the three pinned queries run at the same time.
+        // The three pinned queries run at the same time. Measured locally this gains nothing (the
+        // download dominates), but it costs nothing either.
         var jobs = runner.RunAsync(GoldSql.Jobs(publication), ct);
         var skills = runner.RunAsync(GoldSql.SkillDemand(publication), ct);
         var roles = runner.RunAsync(GoldSql.RoleDemand(publication), ct);
@@ -43,6 +51,23 @@ public sealed class AwsGoldSource(GoldOptions options, ILogger<AwsGoldSource> lo
             (await jobs).Records().Select(GoldJob.From).ToList(),
             (await skills).Records().Select(GoldSkillDemand.From).ToList(),
             (await roles).Records().Select(GoldRoleDemand.From).ToList());
+    }
+
+    public void Dispose()
+    {
+        _s3?.Dispose();
+        _athena?.Dispose();
+    }
+
+    private async Task<(AmazonS3Client S3, AmazonAthenaClient Athena)> ClientsAsync(CancellationToken ct)
+    {
+        if (_s3 is not null && _athena is not null) return (_s3, _athena);
+        options.Validate();
+        var region = RegionEndpoint.GetBySystemName(options.Region);
+        var credentials = await CredentialsAsync(region, ct);
+        _s3 = credentials is null ? new AmazonS3Client(region) : new AmazonS3Client(credentials, region);
+        _athena = credentials is null ? new AmazonAthenaClient(region) : new AmazonAthenaClient(credentials, region);
+        return (_s3, _athena);
     }
 
     /// <summary>Assume the pipeline's read-only reader role when configured; otherwise default credentials.</summary>

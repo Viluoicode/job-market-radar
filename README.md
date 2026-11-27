@@ -95,6 +95,17 @@ dotnet run --project src/Radar.Api                # http://localhost:5297/scalar
 Set `ConnectionStrings__Redis=localhost:6379` to use the Redis container; without it the API uses an
 in-process cache.
 
+If another Postgres already listens on 5432, start the container on another port and point both
+programs at it:
+
+```powershell
+$env:RADAR_DB_PORT = "5433"
+docker compose -f infra/docker-compose.yml up -d
+$env:ConnectionStrings__Radar = "Host=127.0.0.1;Port=5433;Database=radar;Username=radar;Password=radar"
+```
+
+Measured load and API timings: [docs/benchmark.md](docs/benchmark.md).
+
 ## API
 
 | Endpoint | Returns |
@@ -115,7 +126,7 @@ list of known ones.
 | Role family | Pipeline title rules, one family per posting | About 62% of postings match none (sales, operations, ...) |
 | Skills | Pipeline dictionary of 83 skills in title + description | A skill in an employer's standard text counts; `companyCount` shows concentration |
 | Salary | Only what the job board publishes as data | About 38% of postings; 19% state it per year. Mostly large US tech employers, so not a market rate |
-| Level | Radar title rule (Intern, Junior, Senior, StaffPlus, Lead) | No seniority word means `NotStated`, never a guessed mid-level |
+| Level | Radar title rule (Intern, Junior, Senior, StaffPlus, Lead) | No seniority word means `NotStated`, never a guessed mid-level. "Manager" counts as `Lead` in any title, so without a role filter `Lead` includes product and sales managers (to be narrowed) |
 
 Levels with fewer than 5 salaried postings show a count but no percentiles.
 

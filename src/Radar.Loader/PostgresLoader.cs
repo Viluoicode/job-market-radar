@@ -21,14 +21,22 @@ public sealed record LoadResult(bool Skipped, string Reason, int Inserted, int U
 /// </summary>
 public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> log)
 {
+    /// <summary>Why this publication needs no load, or null when it should be loaded. Cheap: the Loader
+    /// asks before it runs any Athena query.</summary>
+    public async Task<string?> SkipReasonAsync(GoldPublication p, bool force, CancellationToken ct)
+    {
+        if (force) return null;
+        if (await db.LoadRuns.AnyAsync(r => r.PipelineRunId == p.RunId, ct))
+            return $"run {p.RunId} is already loaded";
+        var newest = await db.LoadRuns.MaxAsync(r => (DateOnly?)r.SnapshotDate, ct);
+        return newest > p.SnapshotDate ? $"snapshot {p.SnapshotDate} is older than the loaded {newest}" : null;
+    }
+
     public async Task<LoadResult> LoadAsync(GoldSnapshot gold, bool force, CancellationToken ct)
     {
         var p = gold.Publication;
-        if (!force && await db.LoadRuns.AnyAsync(r => r.PipelineRunId == p.RunId, ct))
-            return new LoadResult(true, $"run {p.RunId} is already loaded", 0, 0, 0, 0, 0, 0, 0);
-        var newest = await db.LoadRuns.MaxAsync(r => (DateOnly?)r.SnapshotDate, ct);
-        if (!force && newest > p.SnapshotDate)
-            return new LoadResult(true, $"snapshot {p.SnapshotDate} is older than the loaded {newest}", 0, 0, 0, 0, 0, 0, 0);
+        if (await SkipReasonAsync(p, force, ct) is { } reason)
+            return new LoadResult(true, reason, 0, 0, 0, 0, 0, 0, 0);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();

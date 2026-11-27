@@ -59,19 +59,25 @@ job-market-radar/
 |---|---|---|---|
 | P0 | 1.1 Setup solution + docker-compose | 2h | Code xong |
 | P0 | 1.2 Thiết kế schema + EF migrations | 3h | Code xong (migration `Init`) |
-| P0 | 1.3 Radar.Loader: Gold → Postgres | 4h | Code xong; dry-run với Gold thật OK |
-| P0 | 1.4 Bảng `trend_snapshots` | 2h | Code xong (theo ngày, từ `skill_demand`) |
-| P0 | 1.5 Endpoints `/api/trends`, `/api/jobs` | 3h | Code xong (+ `/api/trends/salary`, `/api/roles`, `/health`) |
-| P1 | 1.6 Redis cache cho trends | 1h | Code xong; cần số benchmark |
-| P2 | 1.7 Integration test với Testcontainers | 2h | Viết xong; cần Docker để chạy |
+| P0 | 1.3 Radar.Loader: Gold → Postgres | 4h | Xong; load thật 9.047 job (27/11) |
+| P0 | 1.4 Bảng `trend_snapshots` | 2h | Xong (theo ngày, từ `skill_demand`) |
+| P0 | 1.5 Endpoints `/api/trends`, `/api/jobs` | 3h | Xong (+ `/api/trends/salary`, `/api/roles`, `/health`) |
+| P1 | 1.6 Redis cache cho trends | 1h | Xong; hit 6–8 ms median ([benchmark](docs/benchmark.md)) |
+| P2 | 1.7 Integration test với Testcontainers | 2h | Xong; 8/8 pass, phát hiện 2 lỗi 500 đã sửa |
 
-### Checklist còn lại (cần Docker)
-- [ ] `docker compose -f infra/docker-compose.yml up -d` chạy OK
-- [ ] `dotnet test`: 8 integration test pass
-- [ ] Loader load thật 2 lần liên tiếp → lần 2 bỏ qua, số dòng `jobs` không đổi
-- [ ] `--force` → toàn bộ "unchanged"
-- [ ] Top 20 skill tuần gần nhất < 50ms; gọi lần 2 nhanh hơn (ghi `docs/benchmark.md`)
-- [ ] Scalar mở được ở `/scalar/v1`
+### Checklist Sprint 1 (27/11)
+- [x] `docker compose -f infra/docker-compose.yml up -d` chạy OK (`RADAR_DB_PORT=5433` khi máy đã có Postgres ở 5432)
+- [x] `dotnet test`: 42/42 pass (34 unit + 8 integration)
+- [x] Loader load thật 2 lần liên tiếp → lần 2 bỏ qua, số dòng `jobs` không đổi (lần 2 nay chỉ 8,7 s, không gọi Athena)
+- [x] `--force` → 9.047 "unchanged"
+- [x] Top 20 skill ngày gần nhất: SQL 0,24 ms; API cache hit 6,6 ms median (ghi `docs/benchmark.md`)
+- [x] Scalar mở được ở `/scalar/v1` (Development)
+- [ ] CI trên GitHub xanh (chờ push bản sửa)
+
+### Phát hiện khi load thật, chưa sửa
+- Level `Lead` gồm cả "Product Manager", "Sales Manager"...: 2.442/2.796 tin `Lead` không thuộc role kỹ thuật nào.
+  Lương theo level khi không lọc role vì thế lẫn quản lý ngoài kỹ thuật. Hướng sửa: chỉ coi "Manager" là `Lead` khi
+  title có từ kỹ thuật (engineering, data, software...), làm đầu Sprint 2.
 
 **Definition of Done S1:** code merge vào `main`, `README` có hướng dẫn chạy local, demo được 3 endpoint.
 
