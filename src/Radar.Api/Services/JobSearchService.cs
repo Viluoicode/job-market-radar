@@ -36,9 +36,13 @@ public sealed class JobSearchService(RadarDbContext db)
         }
         else
         {
-            var tsQuery = EF.Functions.WebSearchToTsQuery("english", query.Q);
-            jobs = jobs.Where(j => EF.Property<NpgsqlTsVector>(j, RadarDbContext.SearchVector).Matches(tsQuery));
-            ordered = jobs.OrderByDescending(j => EF.Property<NpgsqlTsVector>(j, RadarDbContext.SearchVector).Rank(tsQuery))
+            // websearch_to_tsquery must stay inside each lambda: a tsquery held in a C# variable would be
+            // evaluated on the client, which EF cannot do.
+            var q = query.Q;
+            jobs = jobs.Where(j => EF.Property<NpgsqlTsVector>(j, RadarDbContext.SearchVector)
+                .Matches(EF.Functions.WebSearchToTsQuery("english", q)));
+            ordered = jobs.OrderByDescending(j => EF.Property<NpgsqlTsVector>(j, RadarDbContext.SearchVector)
+                    .Rank(EF.Functions.WebSearchToTsQuery("english", q)))
                 .ThenByDescending(j => j.LastSeenAt).ThenBy(j => j.Id);
         }
 

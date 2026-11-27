@@ -26,18 +26,19 @@ public sealed class SalaryService(RadarDbContext db)
     public async Task<SalaryResponse> GetAsync(string? role, string currency, CancellationToken ct)
     {
         const string interval = "year";
+        // Column aliases are snake_case: the naming convention maps Row and CoverageRow properties that way.
         var coverage = await db.Database.SqlQuery<CoverageRow>($"""
-            SELECT count(*)::int AS "Active",
-                   count(*) FILTER (WHERE salary_min IS NOT NULL)::int AS "WithSalary",
+            SELECT count(*)::int AS active,
+                   count(*) FILTER (WHERE salary_min IS NOT NULL)::int AS with_salary,
                    count(*) FILTER (WHERE salary_currency = {currency} AND salary_interval = {interval}
-                                    AND salary_range_plausible)::int AS "Used"
+                                    AND salary_range_plausible)::int AS used
             FROM jobs WHERE is_active AND ({role}::text IS NULL OR role = {role})
             """).SingleAsync(ct);
         var rows = await db.Database.SqlQuery<Row>($"""
-            SELECT level AS "Level", count(*)::int AS "Postings",
-                   percentile_cont(0.25) WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS "P25",
-                   percentile_cont(0.5)  WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS "Median",
-                   percentile_cont(0.75) WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS "P75"
+            SELECT level, count(*)::int AS postings,
+                   percentile_cont(0.25) WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS p25,
+                   percentile_cont(0.5)  WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS median,
+                   percentile_cont(0.75) WITHIN GROUP (ORDER BY (salary_min + salary_max) / 2)::numeric AS p75
             FROM jobs
             WHERE is_active AND ({role}::text IS NULL OR role = {role})
               AND salary_currency = {currency} AND salary_interval = {interval} AND salary_range_plausible
