@@ -1,5 +1,9 @@
+using Amazon;
+using Amazon.RDS.Util;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Npgsql;
+using Pgvector.Npgsql;
 
 namespace Radar.Infrastructure;
 
@@ -15,6 +19,9 @@ public static class Database
     /// <summary>The docker-compose database. Development only; never used outside localhost.</summary>
     public const string LocalDevelopment = "Host=localhost;Port=5432;Database=radar;Username=radar;Password=radar";
 
+    /// <summary>The login the public API uses on RDS: IAM authentication, SELECT only (see DatabaseRoles).</summary>
+    public const string ApiRole = "radar_api";
+
     public static DbContextOptions<RadarDbContext> Options(string connectionString)
     {
         var builder = new DbContextOptionsBuilder<RadarDbContext>();
@@ -22,6 +29,35 @@ public static class Database
         return builder.Options;
     }
 
+    /// <summary>The same connection for batch work (the Loader): commands may run for minutes, not the 30 s
+    /// default meant for API requests.</summary>
+    public static string ForBatch(string connectionString)
+    {
+        var csb = new NpgsqlConnectionStringBuilder(connectionString);
+        csb.CommandTimeout = Math.Max(csb.CommandTimeout, 300);
+        return csb.ConnectionString;
+    }
+
     public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder builder, string connectionString) =>
         builder.UseNpgsql(connectionString, o => o.UseVector()).UseSnakeCaseNamingConvention();
+
+    public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder builder, NpgsqlDataSource dataSource) =>
+        builder.UseNpgsql(dataSource, o => o.UseVector()).UseSnakeCaseNamingConvention();
+
+    /// <summary>
+    /// A data source that signs in with a short-lived RDS IAM token instead of a password. The token is
+    /// signed locally from the process's AWS credentials (no network call) and refreshed every 10 minutes;
+    /// it is valid for 15. The connection string carries host, port, database and user, never a secret.
+    /// </summary>
+    public static NpgsqlDataSource IamDataSource(string connectionString, string region)
+    {
+        var builder = new NpgsqlDataSourceBuilder(connectionString);
+        var endpoint = RegionEndpoint.GetBySystemName(region);
+        builder.UsePeriodicPasswordProvider(
+            async (settings, _) => await RDSAuthTokenGenerator.GenerateAuthTokenAsync(
+                endpoint, settings.Host!, settings.Port, settings.Username!),
+            TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(5));
+        builder.UseVector();
+        return builder.Build();
+    }
 }

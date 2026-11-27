@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (not committed). Values come from the pipeline's Terraform outputs:
+#   terraform -chdir=<pipeline>/infra output -raw lake_bucket
+#   terraform -chdir=<pipeline>/infra output -raw dashboard_reader_role_arn
+pipeline_lake_bucket     = "jobmarket-aws-<account-id>-ap-southeast-1-lake"
+pipeline_reader_role_arn = "arn:aws:iam::<account-id>:role/jobmarket-aws-dashboard-reader-role"

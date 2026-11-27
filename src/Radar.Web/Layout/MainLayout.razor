@@ -1,0 +1,49 @@
+﻿@inherits LayoutComponentBase
+@inject RadarApi Api
+
+<div class="frame">
+    <header>
+        <div class="masthead">
+            <a class="wordmark" href="">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><rect x="7" y="18" width="4" height="7" rx="1.5" fill="#257de0"/><rect x="14" y="12" width="4" height="13" rx="1.5" fill="#257de0"/><rect x="21" y="7" width="4" height="18" rx="1.5" fill="var(--page)"/></svg>
+                Job Market Radar
+            </a>
+            <nav class="nav" aria-label="Main">
+                <NavLink href="" Match="NavLinkMatch.All">Skill trends</NavLink>
+                <NavLink href="jobs">Open roles</NavLink>
+            </nav>
+        </div>
+        @if (_health is { SnapshotDate: { } day })
+        {
+            <p class="stamp">Data from @Format.Date(day): @Format.Count(_health.ActiveJobs) open postings, refreshed every night.</p>
+        }
+    </header>
+
+    <main id="main">
+        @Body
+    </main>
+
+    <footer class="colophon">
+        <p>
+            Postings come from 36 public job boards (Greenhouse, Lever, Ashby, Arbeitnow) covering about 470
+            employers, collected every night by an AWS data pipeline. It is a sample of large international employers, many
+            hiring remotely, not the whole job market and not Vietnam-specific.
+        </p>
+        <p>
+            Skills are matched from a list of 83 in each title and description. Pay is shown only where the employer
+            publishes it as data.
+            Code: <a href="https://github.com/Viluoicode/job-market-radar">site and API</a>,
+            <a href="https://github.com/Viluoicode/Job-Market-Pipeline-cloud">data pipeline</a>.
+        </p>
+    </footer>
+</div>
+
+@code {
+    private Health? _health;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _health = await Api.HealthAsync(CancellationToken.None); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _health = null; }
+    }
+}

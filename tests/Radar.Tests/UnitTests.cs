@@ -22,6 +22,21 @@ public class JobLevelTests
     [InlineData("Software Engineer II", JobLevel.NotStated)]
     [InlineData("AI/ML Engineer", JobLevel.NotStated)]
     [InlineData("", JobLevel.NotStated)]
+    [InlineData("Engineering Manager, Payments", JobLevel.Lead)]
+    [InlineData("Lead Data Engineer", JobLevel.Lead)]
+    [InlineData("Director of Engineering", JobLevel.Lead)]
+    [InlineData("Senior Product Manager, Expenses", JobLevel.Senior)]      // senior, but not an engineering lead
+    [InlineData("Product Manager, Frontier Risks", JobLevel.NotStated)]
+    [InlineData("Services Sales Manager", JobLevel.NotStated)]
+    [InlineData("Communications Manager, APAC", JobLevel.NotStated)]
+    [InlineData("Staff Accountant", JobLevel.NotStated)]
+    [InlineData("Principal Data Scientist", JobLevel.StaffPlus)]
+    [InlineData("Product Manager, Developer Ecosystem", JobLevel.NotStated)]
+    [InlineData("Senior Manager, Talent Development", JobLevel.Senior)]
+    [InlineData("Genie Sales Director (AI/BI)", JobLevel.NotStated)]
+    [InlineData("Staff Product Manager, Mobile", JobLevel.NotStated)]
+    [InlineData("Network Infrastructure Lead", JobLevel.Lead)]
+    [InlineData("Technical Program Manager, Engineering", JobLevel.Lead)]
     public void Level_comes_from_the_title_and_is_never_guessed(string title, JobLevel expected) =>
         Assert.Equal(expected, JobLevels.FromTitle(title));
 }
@@ -133,7 +148,7 @@ public class GoldRowTests
         Assert.Empty(job.Skills);
         Assert.False(job.IsRemote);
         Assert.Null(job.SalaryMin);
-        Assert.Equal(JobLevel.Lead, job.Level);            // "Manager"
+        Assert.Equal(JobLevel.NotStated, job.Level);       // "Manager" outside engineering is not a level
     }
 
     [Fact]
@@ -167,6 +182,47 @@ public class ApiHelperTests
         Assert.Equal([new WeeklyPoint(new DateOnly(2026, 11, 23), 15m), new WeeklyPoint(new DateOnly(2026, 11, 30), 30m)],
             weekly);
         Assert.Equal(new DateOnly(2026, 11, 23), TrendService.WeekStart(new DateOnly(2026, 11, 29)));   // Sunday
+    }
+}
+
+public class GoldSnapshotFileTests
+{
+    private static GoldSnapshot Sample() => Gold.Snapshot("run-1", new DateOnly(2026, 11, 26),
+        Gold.Job("a", "Senior Data Engineer", "Data Engineer", ["Python", "SQL"], "Spark, \"quoted\"\nand ünïcode",
+                 salaryMin: 150000.5m, salaryMax: 190000, remote: true),
+        Gold.Job("b", "Office Manager", "Data Engineer", []));
+
+    [Fact]
+    public async Task A_snapshot_survives_the_file_with_the_same_fingerprint()
+    {
+        var snapshot = Sample();
+        using var file = new MemoryStream();
+        await GoldSnapshotFile.WriteAsync(snapshot, file, default);
+        file.Position = 0;
+        var read = await GoldSnapshotFile.ReadAsync(file, default);
+        Assert.Equal(snapshot.Fingerprint(), read.Fingerprint());
+        Assert.Equal("1", read.Publication.Version("fact_job_posting"));
+        Assert.Equal(JobLevel.Senior, read.Jobs[0].Level);
+        Assert.Equal(150000.5m, read.Jobs[0].SalaryMin);
+    }
+
+    [Fact]
+    public async Task An_edited_file_is_refused()
+    {
+        using var file = new MemoryStream();
+        await GoldSnapshotFile.WriteAsync(Sample(), file, default);
+        file.Position = 0;
+        string json;
+        using (var gzip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress))
+        using (var reader = new StreamReader(gzip))
+            json = await reader.ReadToEndAsync();
+
+        using var edited = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(edited, System.IO.Compression.CompressionLevel.Fastest, true))
+        using (var writer = new StreamWriter(gzip))
+            await writer.WriteAsync(json.Replace("Senior Data Engineer", "Staff Data Engineer"));
+        edited.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => GoldSnapshotFile.ReadAsync(edited, default));
     }
 }
 

@@ -1,0 +1,63 @@
+@* Published yearly pay by level: the middle half of ranges (25th to 75th percentile) as a band, the median as a
+   ringed dot. All levels share one axis so they can be compared. *@
+
+@if (Data.Levels.Count == 0)
+{
+    <p class="state">No postings in this group publish a yearly pay range in @Data.Currency.</p>
+}
+else
+{
+    <div class="pay" role="list">
+        @foreach (var l in _levels)
+        {
+            <div class="pay-row" role="listitem">
+                <span class="name">@Format.Level(l.Level)</span>
+                @if (l is { Median: { } median, P25: { } p25, P75: { } p75 })
+                {
+                    <div class="pay-track" title="@Format.Level(l.Level): median @Format.Money(median), middle half @Format.Money(p25) to @Format.Money(p75)">
+                        <div class="pay-range" style="left:@X(p25);width:@Span(p25, p75)"></div>
+                        <div class="pay-median" style="left:@X(median)"></div>
+                    </div>
+                    <span class="count">@Format.Count(l.Postings) postings</span>
+                    <span class="values"><strong>@Format.Money(median)</strong> median, middle half @Format.MoneyShort(p25) to @Format.MoneyShort(p75)</span>
+                }
+                else
+                {
+                    <span class="values">Too few to show (@Format.Count(l.Postings) @(l.Postings == 1 ? "posting" : "postings"))</span>
+                }
+            </div>
+        }
+    </div>
+    <div class="pay-axis" aria-hidden="true">
+        <span>@Format.MoneyShort(_min)</span><span>@Format.MoneyShort((_min + _max) / 2)</span><span>@Format.MoneyShort(_max)</span>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Salary Data { get; set; } = default!;
+
+    private static readonly string[] Order = ["Intern", "Junior", "Senior", "StaffPlus", "Lead", "NotStated"];
+    private decimal _min, _max;
+    private IReadOnlyList<SalaryByLevel> _levels = [];
+
+    protected override void OnParametersSet()
+    {
+        // Seniority order, with "level not stated" last.
+        _levels = Data.Levels.OrderBy(l => Array.IndexOf(Order, l.Level) is var i and >= 0 ? i : Order.Length).ToList();
+        var shown = Data.Levels.Where(l => l.Median is not null).ToList();
+        if (shown.Count == 0) { _min = 0; _max = 1; return; }
+        // A round axis around the visible ranges.
+        // A round axis with some room around the visible ranges, so no dot sits on an edge.
+        var low = shown.Min(l => l.P25!.Value);
+        var high = shown.Max(l => l.P75!.Value);
+        var pad = Math.Max((high - low) * 0.1m, 10_000m);
+        _min = Math.Max(0, Math.Floor((low - pad) / 50_000m) * 50_000m);
+        _max = Math.Ceiling((high + pad) / 50_000m) * 50_000m;
+        if (_max <= _min) _max = _min + 50_000m;
+    }
+
+    private string X(decimal v) => Pct((v - _min) / (_max - _min));
+    private string Span(decimal a, decimal b) => Pct(Math.Max((b - a) / (_max - _min), 0.01m));
+    private static string Pct(decimal f) =>
+        (Math.Clamp(f, 0m, 1m) * 100m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

@@ -1,0 +1,144 @@
+@page "/"
+@implements IDisposable
+@inject RadarApi Api
+@inject NavigationManager Nav
+
+<PageTitle>@(Role is null ? "Skill trends" : $"{Role} skills") · Job Market Radar</PageTitle>
+
+<div class="controls">
+    <label class="field">
+        Role
+        <select value="@(Role ?? "")" @onchange="ChangeRole">
+            <option value="">All postings</option>
+            @foreach (var r in _roles)
+            {
+                <option value="@r">@r</option>
+            }
+        </select>
+    </label>
+</div>
+
+@if (_error)
+{
+    <h1 class="bulletin">The data service did not answer.</h1>
+    <p class="bulletin-sub">It may be starting up. <button type="button" class="primary" @onclick="LoadAsync">Try again</button></p>
+}
+else if (_trends is null)
+{
+    <h1 class="bulletin" aria-busy="true">Reading today's postings</h1>
+}
+else if (_trends.Skills.Count == 0)
+{
+    <h1 class="bulletin">No skill data for this role yet.</h1>
+    <p class="bulletin-sub">Choose another role, or check back after the next nightly update.</p>
+}
+else
+{
+    <h1 class="bulletin @(Role is null ? "" : "bulletin-wide")">@Headline()</h1>
+    <p class="bulletin-sub">@Followers()</p>
+
+    <div class="panels">
+        <section class="panel" aria-labelledby="skills-title">
+            <h2 id="skills-title">Most requested skills</h2>
+            <p class="lede">Share of @Format.Count(_trends.PostingTotal) open postings that name each skill, @Format.Date(_trends.SnapshotDate!.Value).</p>
+            <SkillRanking Skills="_trends.Skills" />
+            <p class="footnote">A skill counts when it appears in the title or description, including an employer's standard text.</p>
+        </section>
+
+        <section class="panel" aria-labelledby="pay-title">
+            <h2 id="pay-title">Published pay by level</h2>
+            @if (_salary is null)
+            {
+                <p class="state">Loading pay ranges</p>
+            }
+            else
+            {
+                <p class="lede">
+                    @Format.Count(_salary.Coverage.Used) of @Format.Count(_salary.Coverage.ActivePostings) postings
+                    (@Format.Pct(_salary.Coverage.UsedPct)) publish a yearly range in US dollars. Each range counts at its midpoint.
+                </p>
+                <PayByLevel Data="_salary" />
+                <p class="footnote">Mostly large US tech employers, so this is what they publish, not a market rate. Level comes from the job title; titles without one are “level not stated”.</p>
+            }
+        </section>
+
+        <section class="panel panel-wide" aria-labelledby="weekly-title">
+            <h2 id="weekly-title">Week by week</h2>
+            <p class="lede">Average daily share of postings for the top four skills, by week.</p>
+            <WeeklyTrend Skills="_trends.Skills" />
+        </section>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "role")] public string? Role { get; set; }
+
+    private IReadOnlyList<string> _roles = [];
+    private Trends? _trends;
+    private Salary? _salary;
+    private bool _error;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _roles = await Api.RolesAsync(CancellationToken.None) ?? []; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _roles = []; }
+    }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _error = false;
+        _trends = null;
+        _salary = null;
+        try
+        {
+            var trends = Api.TrendsAsync(Role, ct);
+            var salary = Api.SalaryAsync(Role, ct);
+            _trends = await trends;
+            StateHasChanged();
+            _salary = await salary;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _error = true;
+        }
+    }
+
+    private void ChangeRole(ChangeEventArgs e)
+    {
+        var role = e.Value as string;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameter("role", string.IsNullOrEmpty(role) ? null : role));
+    }
+
+    private string Scope() => Role is null
+        ? $"all {Format.Count(_trends!.PostingTotal)} open postings"
+        : $"the {Format.Count(_trends!.PostingTotal)} open {Role} postings";
+
+    private string Headline()
+    {
+        var s = _trends!.Skills;
+        if (s.Count > 1 && s[1].SharePct == s[0].SharePct)
+            return $"{s[0].Skill} and {s[1].Skill} are each named in {Format.Pct(s[0].SharePct)} of {Scope()}.";
+        return $"{s[0].Skill} is named in {Format.Pct(s[0].SharePct)} of {Scope()}.";
+    }
+
+    private string Followers()
+    {
+        var s = _trends!.Skills;
+        var start = s.Count > 1 && s[1].SharePct == s[0].SharePct ? 2 : 1;
+        var next = s.Skip(start).Take(3).Select(x => $"{x.Skill} ({Format.Pct(x.SharePct)})").ToList();
+        if (next.Count == 0) return "";
+        var list = next.Count == 1 ? next[0] : string.Join(", ", next.Take(next.Count - 1)) + " and " + next[^1];
+        return Role is null
+            ? $"Next come {list}. Choose a role to see what one kind of engineer is asked for."
+            : $"Next come {list}.";
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}

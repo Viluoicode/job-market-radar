@@ -19,7 +19,7 @@ namespace Radar.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.23")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
@@ -122,10 +122,8 @@ namespace Radar.Infrastructure.Migrations
                         .HasColumnName("salary_range_plausible");
 
                     b.Property<NpgsqlTsVector>("SearchVector")
-                        .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("tsvector")
-                        .HasColumnName("search_vector")
-                        .HasComputedColumnSql("setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(company, '')), 'B') || setweight(to_tsvector('english', coalesce(description, '')), 'C')", true);
+                        .HasColumnName("search_vector");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -163,6 +161,8 @@ namespace Radar.Infrastructure.Migrations
                         .HasDatabaseName("ix_jobs_is_active_role");
 
                     b.ToTable("jobs", (string)null);
+
+                    b.HasAnnotation("Npgsql:StorageParameter:fillfactor", 70);
                 });
 
             modelBuilder.Entity("Radar.Domain.JobSkill", b =>

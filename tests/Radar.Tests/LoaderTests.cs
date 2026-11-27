@@ -58,15 +58,51 @@ public class LoaderTests(PostgresFixture postgres)
             Gold.Job("b", "Data Engineer", "Data Engineer", ["Python", "Airflow", "dbt"], "edited text", seen: Day2),
             Gold.Job("d", "ML Engineer", "ML / AI Engineer", ["Python", "PyTorch"], seen: Day2));
         var result = await Load(connection, next);
-        Assert.Equal((1, 2, 1), (result.Inserted, result.Updated, result.Deactivated));
+        // "a" was only seen again: not an update. "b" changed its text and skills.
+        Assert.Equal((1, 1, 1, 1), (result.Inserted, result.Updated, result.Unchanged, result.Deactivated));
 
         await using var check = new RadarDbContext(Database.Options(connection));
         var jobs = await check.Jobs.Include(j => j.Skills).ThenInclude(s => s.Skill).ToDictionaryAsync(j => j.GoldJobId);
         Assert.False(jobs["c"].IsActive);                               // gone from the board: kept, inactive
+        Assert.Equal(Day2, jobs["a"].LastSnapshotDate);                 // seen again today
+        Assert.Equal(Day2, DateOnly.FromDateTime(jobs["a"].LastSeenAt.UtcDateTime));
         Assert.NotNull(jobs["a"].Embedding);                            // same text: embedding kept
         Assert.Null(jobs["b"].Embedding);                               // new text: embed again
         Assert.Equal(["Airflow", "Python", "dbt"], jobs["b"].Skills.Select(s => s.Skill.Name).Order(StringComparer.Ordinal));
         Assert.Equal(2, await check.TrendSnapshots.Select(t => t.SnapshotDate).Distinct().CountAsync());
+
+        // The search vector follows the text: the new words of "b" are found, the new posting "d" too.
+        var found = await check.Database.SqlQuery<string>($"""
+            SELECT gold_job_id AS "Value" FROM jobs
+            WHERE search_vector @@ websearch_to_tsquery('english', 'edited') OR search_vector @@ websearch_to_tsquery('english', 'ML')
+            ORDER BY 1
+            """).ToListAsync();
+        Assert.Equal(["b", "d"], found);
+    }
+
+    [DockerFact]
+    public async Task The_api_role_can_read_everything_and_write_nothing()
+    {
+        var connection = await postgres.NewDatabaseAsync();
+        await Load(connection, First());
+        await using (var db = new RadarDbContext(Database.Options(connection)))
+        {
+            await DatabaseRoles.EnsureAsync(db, default);
+            await DatabaseRoles.EnsureAsync(db, default);                // idempotent
+            // Tests sign in with a password; on RDS the role has none and uses an IAM token.
+            await db.Database.ExecuteSqlRawAsync($"ALTER ROLE {Database.ApiRole} PASSWORD 'test-only'");
+        }
+
+        var api = new Npgsql.NpgsqlConnectionStringBuilder(connection)
+            { Username = Database.ApiRole, Password = "test-only" }.ToString();
+        await using var asApi = new RadarDbContext(Database.Options(api));
+        Assert.Equal(3, await asApi.Jobs.CountAsync());
+        Assert.Equal(7, await asApi.JobSkills.CountAsync());
+        var denied = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            asApi.Database.ExecuteSqlRawAsync("UPDATE jobs SET title = 'x'"));
+        Assert.Equal("42501", denied.SqlState);                         // insufficient_privilege
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            asApi.Database.ExecuteSqlRawAsync("CREATE TABLE sneaky (id int)"));
     }
 
     [DockerFact]

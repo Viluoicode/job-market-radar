@@ -1,0 +1,170 @@
+@page "/jobs"
+@implements IDisposable
+@inject RadarApi Api
+@inject NavigationManager Nav
+
+<PageTitle>Open roles · Job Market Radar</PageTitle>
+
+<h1 class="bulletin">Open engineering roles, linked to the employer's own posting.</h1>
+
+<form class="search" role="search" @onsubmit="Search" @onsubmit:preventDefault>
+    <label class="visually-hidden" for="q">Search postings</label>
+    <input id="q" type="search" placeholder="Try kafka, &quot;data engineer&quot; or rust -senior" @bind="_q" maxlength="200" />
+    <button type="submit" class="primary">Search</button>
+</form>
+
+<div class="filters">
+    <label class="field">
+        Role
+        <select value="@(Role ?? "")" @onchange="e => Apply(role: (string?)e.Value)">
+            <option value="">Any role</option>
+            @foreach (var r in _roles) { <option value="@r">@r</option> }
+        </select>
+    </label>
+    <label class="field">
+        Where
+        <select value="@(Remote ?? "")" @onchange="e => Apply(remote: (string?)e.Value)">
+            <option value="">Anywhere</option>
+            <option value="true">Remote</option>
+            <option value="false">On-site or hybrid</option>
+        </select>
+    </label>
+    <label class="field">
+        Level
+        <select value="@(Level ?? "")" @onchange="e => Apply(level: (string?)e.Value)">
+            <option value="">Any level</option>
+            @foreach (var l in Levels) { <option value="@l">@Format.Level(l)</option> }
+        </select>
+    </label>
+    <label class="field">
+        Skill
+        <input type="text" value="@Skill" placeholder="e.g. Python" @onchange="e => Apply(skill: (string?)e.Value)" />
+    </label>
+</div>
+
+@if (_error)
+{
+    <p class="state"><strong>The data service did not answer.</strong> It may be starting up. <button type="button" @onclick="LoadAsync">Try again</button></p>
+}
+else if (_page is null)
+{
+    <p class="result-count" aria-busy="true">Searching</p>
+}
+else if (_page.Total == 0)
+{
+    <p class="state"><strong>No open postings match.</strong> Remove a filter or search for a broader word.</p>
+}
+else
+{
+    <p class="result-count" aria-live="polite">@Format.Count(_page.Total) open @(_page.Total == 1 ? "posting" : "postings")@(string.IsNullOrWhiteSpace(Q) ? ", most recently seen first" : ", best matches first")</p>
+    <ol class="postings">
+        @foreach (var j in _page.Items)
+        {
+            <li class="posting">
+                <h3>
+                    @if (j.ApplyUrl is { } url)
+                    {
+                        <a href="@url" target="_blank" rel="noopener noreferrer">@j.Title</a>
+                    }
+                    else { @j.Title }
+                </h3>
+                <div class="where">@string.Join(", ", new[] { j.Company, j.Location }.Where(x => !string.IsNullOrWhiteSpace(x)))</div>
+                @if (Format.Salary(j) is { Length: > 0 } pay)
+                {
+                    <div class="pay-line">@pay</div>
+                }
+                <ul class="tags">
+                    @if (j.IsRemote == true) { <li class="remote">Remote</li> }
+                    @if (j.Level != "NotStated") { <li>@Format.Level(j.Level)</li> }
+                    @foreach (var s in j.Skills.Take(8)) { <li>@s</li> }
+                </ul>
+                @if (!string.IsNullOrWhiteSpace(j.Excerpt))
+                {
+                    <p class="excerpt">@Trim(j.Excerpt)</p>
+                }
+            </li>
+        }
+    </ol>
+    <nav class="pager" aria-label="Pages">
+        <button type="button" disabled="@(Page <= 1)" @onclick="() => Apply(page: Page - 1)">Previous</button>
+        <span>Page @Page of @Format.Count(Pages)</span>
+        <button type="button" disabled="@(Page >= Pages)" @onclick="() => Apply(page: Page + 1)">Next</button>
+    </nav>
+}
+
+@code {
+    private static readonly string[] Levels = ["Intern", "Junior", "Senior", "StaffPlus", "Lead", "NotStated"];
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    [SupplyParameterFromQuery(Name = "role")] public string? Role { get; set; }
+    [SupplyParameterFromQuery(Name = "remote")] public string? Remote { get; set; }
+    [SupplyParameterFromQuery(Name = "level")] public string? Level { get; set; }
+    [SupplyParameterFromQuery(Name = "skill")] public string? Skill { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+
+    private int Page => Math.Max(PageNumber ?? 1, 1);
+    private int Pages => _page is null ? 1 : Math.Max((int)Math.Ceiling(_page.Total / (double)_page.PageSize), 1);
+
+    private string? _q;
+    private IReadOnlyList<string> _roles = [];
+    private JobPage? _page;
+    private bool _error;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _roles = await Api.RolesAsync(CancellationToken.None) ?? []; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _roles = []; }
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        _q = Q;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _error = false;
+        _page = null;
+        try
+        {
+            bool? remote = Remote switch { "true" => true, "false" => false, _ => null };
+            _page = await Api.JobsAsync(new JobFilter(Q, Role, remote, Level, Skill, Page), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _error = true;
+        }
+    }
+
+    private void Search() => Apply(q: _q ?? "");
+
+    // Filters live in the address, so a search can be shared or bookmarked. Any change goes back to page 1.
+    private void Apply(string? q = null, string? role = null, string? remote = null, string? level = null,
+        string? skill = null, int? page = null)
+    {
+        var values = new Dictionary<string, object?>
+        {
+            ["q"] = Blank(q ?? Q), ["role"] = Blank(role ?? Role), ["remote"] = Blank(remote ?? Remote),
+            ["level"] = Blank(level ?? Level), ["skill"] = Blank(skill ?? Skill),
+            ["page"] = page is > 1 ? page : null,
+        };
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(values));
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // Some boards publish descriptions with HTML entities (&nbsp;, &amp;) still in the text.
+    private static string Trim(string excerpt)
+    {
+        var text = System.Net.WebUtility.HtmlDecode(excerpt).Replace(' ', ' ');
+        return excerpt.Length >= 280 ? text.TrimEnd() + "…" : text;
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}
