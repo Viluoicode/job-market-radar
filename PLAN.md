@@ -72,7 +72,7 @@ job-market-radar/
 - [x] `--force` → 9.047 "unchanged"
 - [x] Top 20 skill ngày gần nhất: SQL 0,24 ms; API cache hit 6,6 ms median (ghi `docs/benchmark.md`)
 - [x] Scalar mở được ở `/scalar/v1` (Development)
-- [ ] CI trên GitHub xanh (chờ push bản sửa)
+- [x] CI trên GitHub xanh (commit `3d0fccc`, gồm 8 integration test)
 
 ### Phát hiện khi load thật, chưa sửa
 - Level `Lead` gồm cả "Product Manager", "Sales Manager"...: 2.442/2.796 tin `Lead` không thuộc role kỹ thuật nào.
