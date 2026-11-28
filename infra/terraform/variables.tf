@@ -35,9 +35,11 @@ variable "pipeline_athena_workgroup" {
 # ---- Radar
 
 variable "github_repository" {
-  description = "owner/name of the repository whose main branch may deploy code."
+  # GitHub's OIDC subject names the owner and repository with their numeric ids ("owner@id/name@id"), so a
+  # deleted repository recreated under the same name cannot deploy. Read from CloudTrail, 28 Nov 2026.
+  description = "Repository whose main branch may deploy code, as it appears in the OIDC sub claim."
   type        = string
-  default     = "Viluoicode/job-market-radar"
+  default     = "Viluoicode@223611814/job-market-radar@1473069644"
 }
 
 variable "db_instance_class" {
