@@ -131,7 +131,9 @@ job-market-radar/
 - `ci.yml`: PR → build + test + terraform validate + Checkov; push `main` → package, cập nhật 3 Lambda, sync S3,
   invalidate CloudFront
 - Dùng **OIDC** GitHub → AWS (*không lưu access key*); Terraform apply vẫn làm tay
-- [ ] Merge PR → site tự cập nhật (cần 3 secret trong GitHub)
+- [x] Merge PR → site tự cập nhật (cần 3 secret trong GitHub): run 46150874650 (28/11) cập nhật 3 Lambda,
+  sync S3, invalidate CloudFront. Hai lỗi gặp trước đó: OIDC `sub` của GitHub có ID số
+  (`owner@id/repo@id`) nên trust policy phải theo dạng này; pwsh trên Linux mở rộng `"*"` khi truyền qua `@args`
 
 **DoD S2:** link public chạy, gửi cho 3 bạn trong chương trình dùng thử, ghi feedback vào `docs/feedback.md`.
 
