@@ -15,24 +15,35 @@ $tf = Join-Path $root "infra/terraform"
 if (-not $WebBucket) { $WebBucket = terraform "-chdir=$tf" output -raw web_bucket }
 if (-not $DistributionId) { $DistributionId = terraform "-chdir=$tf" output -raw distribution_id }
 
-function Invoke-Aws {
-    aws @args
-    if ($LASTEXITCODE -ne 0) { throw "aws $($args[0]) $($args[1]) failed" }
+# aws is called directly, never through @args: on Linux pwsh expands "*" in splatted arguments into file
+# names, which turned --exclude "*" into "docs infra scripts src tests" (CI run 46146420225).
+function Assert-Aws([string]$step) {
+    if ($LASTEXITCODE -ne 0) { throw "aws $step failed (exit $LASTEXITCODE)" }
 }
 
 foreach ($f in @(@{ name = "$FunctionPrefix-api"; zip = "api.zip" },
                  @{ name = "$FunctionPrefix-export"; zip = "loader.zip" },
                  @{ name = "$FunctionPrefix-load"; zip = "loader.zip" })) {
-    Invoke-Aws lambda update-function-code --region $Region --function-name $f.name `
+    aws lambda update-function-code --region $Region --function-name $f.name `
         --zip-file "fileb://$(Join-Path $out $f.zip)" --query "LastUpdateStatus" --output text | Out-Null
-    Invoke-Aws lambda wait function-updated-v2 --region $Region --function-name $f.name
+    Assert-Aws "lambda update-function-code $($f.name)"
+    aws lambda wait function-updated-v2 --region $Region --function-name $f.name
+    Assert-Aws "lambda wait $($f.name)"
     "updated $($f.name)"
 }
 
-# The site: precompressed copies are not uploaded (CloudFront compresses). .wasm needs its own type for
-# streaming compilation; everything else gets its type from the extension.
+# The site, in an order that never leaves index.html pointing at a file that is not there yet:
+# .wasm first (needs its own type for streaming compilation), then the other assets, index.html last.
+# Precompressed copies are not uploaded (CloudFront compresses). Nothing is deleted: the file names are
+# fingerprinted, and a browser or edge still holding the previous index.html keeps loading the old ones.
 $site = Join-Path $out "web/wwwroot"
-Invoke-Aws s3 sync $site "s3://$WebBucket" --delete --exclude "*.br" --exclude "*.gz" --exclude "*.wasm" --only-show-errors
-Invoke-Aws s3 sync $site "s3://$WebBucket" --exclude "*" --include "*.wasm" --content-type "application/wasm" --only-show-errors
-Invoke-Aws cloudfront create-invalidation --distribution-id $DistributionId --paths "/*" --query "Invalidation.Id" --output text
+aws s3 sync $site "s3://$WebBucket" --exclude "*" --include "*.wasm" --content-type "application/wasm" --only-show-errors
+Assert-Aws "s3 sync (wasm)"
+aws s3 sync $site "s3://$WebBucket" --exclude "*.br" --exclude "*.gz" --exclude "*.wasm" --exclude "index.html" `
+    --exclude "appsettings.Development.json" --only-show-errors
+Assert-Aws "s3 sync (assets)"
+aws s3 cp (Join-Path $site "index.html") "s3://$WebBucket/index.html" --cache-control "no-cache" --only-show-errors
+Assert-Aws "s3 cp index.html"
+aws cloudfront create-invalidation --distribution-id $DistributionId --paths "/*" --query "Invalidation.Id" --output text
+Assert-Aws "cloudfront create-invalidation"
 "site uploaded"
