@@ -8,7 +8,9 @@ loads them into Postgres and serves trends, published salaries and job search th
 The data is a sample of large international employers that post through public job-board APIs, many
 of them with remote roles. It is not the whole labour market and not specific to Vietnam.
 
-> Status: Sprint 1 of 4 (data in Postgres, trends and jobs API, local). See [PLAN.md](PLAN.md).
+**Live: <https://d180f3m2fqs90s.cloudfront.net>** (skill trends, published pay by level, open roles).
+
+> Status: Sprint 2 of 4 (public site on AWS, data refreshed every night). See [PLAN.md](PLAN.md).
 
 ## System overview
 
@@ -34,17 +36,17 @@ pipeline publishes on S3: the Gold tables and the completion marker that pins on
                                                     Postgres in one transaction
                                                       │
                                                       ▼
-                                                  Postgres + pgvector ─► Radar.Api ─► web
-                                                  jobs, skills,          /api/trends
+                                                  Postgres + pgvector ─► Radar.Api ─► Radar.Web
+                                                  jobs, skills,          /api/trends    (Blazor)
                                                   job_skills,            /api/trends/salary
                                                   trend_snapshots,       /api/jobs
-                                                  role_demands           (Redis cache)
+                                                  role_demands
 ```
 
 | | Pipeline | Radar (this repo) |
 | --- | --- | --- |
 | Owns | Collection, cleaning, posting lifecycle, quality gates, skill and salary extraction, Gold | The Postgres copy, search, trends, CV matching, the public site |
-| Runs | Step Functions on AWS, every night | Loader after a pipeline run (by hand today, scheduled in Sprint 4); API on request |
+| Runs | Step Functions on AWS, every night at 01:00 UTC+7 | Loader at 02:30 UTC+7 on a schedule; API on request |
 | Interface | Publishes the columns listed in its [data dictionary](https://github.com/Viluoicode/Job-Market-Pipeline-cloud/blob/main/docs/data-dictionary.md) under "Downstream consumers" | Reads only those, at the pinned versions; fails at load time if one is missing |
 
 Why the Loader goes through the marker and Athena instead of reading Parquet files:
@@ -67,8 +69,8 @@ it needs are already in Postgres.
 
 - **Radar reads only what the pipeline published.** The Loader trusts the completion marker only
   when Silver and the ingestion manifest name the same run, then queries each table
-  `FOR VERSION AS OF` its pinned snapshot. It assumes the pipeline's read-only dashboard role; it
-  cannot write anything on AWS.
+  `FOR VERSION AS OF` its pinned snapshot. It assumes the pipeline's read-only dashboard role, which
+  cannot write to the lake or change the pipeline.
 - **Loads are idempotent.** Jobs are upserted on the pipeline's `job_id`; a run already loaded is
   skipped; an identical row is not rewritten; an older snapshot never overwrites a newer one.
   Postings that leave the boards become inactive and keep their history.
@@ -76,9 +78,26 @@ it needs are already in Postgres.
   load makes old responses unreachable without explicit eviction. A cache failure falls back to
   the database.
 
+## On AWS
+
+```
+browser ─► CloudFront ─┬─ /*            S3: the Blazor site (private bucket)
+                       └─ /api/*, /health  Lambda "api" (function URL, signed by CloudFront only)
+                                              │ IAM token, SELECT only
+schedule 02:30 ─► Lambda "export" ─► S3 snapshot ─► Lambda "load" ─► RDS PostgreSQL 16 (private)
+                  (Athena, reader role)              (in the VPC)
+```
+
+- One address for site and API, so no CORS. The database has no public address and the VPC has no NAT;
+  the Loader runs as two functions so that only the one inside the VPC talks to Postgres
+  ([ADR 002](docs/adr/002-lambda-and-private-rds.md)).
+- About $15 a month, almost all of it the database.
+- Infrastructure: `infra/terraform` (applied by hand). Code: `scripts/package.ps1` then `scripts/deploy.ps1`,
+  or the `deploy` job in CI on every push to `main` (GitHub OIDC, no stored keys).
+
 ## Run locally
 
-Requirements: .NET SDK 9.0.203+, Docker, AWS credentials allowed to assume the pipeline's
+Requirements: .NET SDK 10.0.300+, Docker, AWS credentials allowed to assume the pipeline's
 dashboard reader role, and the pipeline repo checked out next to this one (for its Terraform outputs).
 
 ```powershell
@@ -87,7 +106,10 @@ docker compose -f infra/docker-compose.yml up -d
 dotnet tool restore
 dotnet run --project src/Radar.Loader             # migrates the database, then loads the latest Gold
 dotnet run --project src/Radar.Api                # http://localhost:5297/scalar/v1
+dotnet run --project src/Radar.Web                # http://localhost:5185, calls the local API
 ```
+
+`--export-to file.json.gz` and `--load-from file.json.gz` run the two halves of the AWS Loader locally.
 
 `dotnet run --project src/Radar.Loader -- --dry-run` reads Gold and prints counts without writing;
 `--force` reloads a run that is already loaded.
@@ -126,7 +148,7 @@ list of known ones.
 | Role family | Pipeline title rules, one family per posting | About 62% of postings match none (sales, operations, ...) |
 | Skills | Pipeline dictionary of 83 skills in title + description | A skill in an employer's standard text counts; `companyCount` shows concentration |
 | Salary | Only what the job board publishes as data | About 38% of postings; 19% state it per year. Mostly large US tech employers, so not a market rate |
-| Level | Radar title rule (Intern, Junior, Senior, StaffPlus, Lead) | No seniority word means `NotStated`, never a guessed mid-level. "Manager" counts as `Lead` in any title, so without a role filter `Lead` includes product and sales managers (to be narrowed) |
+| Level | Radar title rule (Intern, Junior, Senior, StaffPlus, Lead) | No seniority word means `NotStated`, never a guessed mid-level. Lead and StaffPlus count only in technical titles, so a "Sales Manager" or "Staff Accountant" stays `NotStated` |
 
 Levels with fewer than 5 salaried postings show a count but no percentiles.
 
@@ -136,17 +158,22 @@ Levels with fewer than 5 salaried postings show a count but no percentiles.
 dotnet test
 ```
 
-Unit tests cover marker validation, pinned SQL, row mapping and level rules. Integration tests start
-`pgvector/pgvector:0.8.0-pg16` with Testcontainers and check idempotent loads, deactivation, embedding
-reset, and every API endpoint; they are skipped when Docker is not running and always run in CI.
+Unit tests cover marker validation, pinned SQL, row mapping, level rules and the snapshot file (a changed
+file is refused). Integration tests start `pgvector/pgvector:0.8.0-pg16` with Testcontainers and check
+idempotent loads, deactivation, embedding reset, the read-only API role and every API endpoint; they are
+skipped when Docker is not running and always run in CI. CI also checks the Terraform with `validate` and
+Checkov.
 
 ## Layout
 
 ```
 src/Radar.Domain          entities and the title-level rule
-src/Radar.Infrastructure  EF Core model (Postgres, pgvector, full-text), migrations
-src/Radar.Loader          Gold publication -> Athena -> Postgres
-src/Radar.Api             minimal API, Redis/memory cache, OpenAPI + Scalar
+src/Radar.Infrastructure  EF Core model (Postgres, pgvector, full-text), migrations, IAM database login
+src/Radar.Loader          Gold -> snapshot file -> Postgres; command line and the export/load Lambdas
+src/Radar.Api             minimal API (Lambda or Kestrel), Redis/memory cache, OpenAPI + Scalar
+src/Radar.Web             Blazor WebAssembly site: skill trends, pay by level, open roles
 tests/Radar.Tests         xUnit, Testcontainers, WebApplicationFactory
+infra/terraform           AWS: VPC, RDS, Lambda, S3, CloudFront, schedule, deploy role
 infra/docker-compose.yml  local Postgres and Redis
+scripts/                  Gold settings from the pipeline, package, deploy
 ```

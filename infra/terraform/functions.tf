@@ -45,7 +45,7 @@ locals {
     }
     load = {
       handler     = "Radar.Loader"
-      memory      = 1024
+      memory      = 1536 # first load used 850 of 1024 MB (28 Nov 2026)
       timeout     = 300
       in_vpc      = true
       description = "Load a Gold snapshot file into Postgres"

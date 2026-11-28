@@ -18,8 +18,9 @@ resource "aws_db_parameter_group" "main" {
   family = "postgres16"
 
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot" # a static parameter; RDS stores it this way, so any other value re-plans forever
   }
   parameter {
     name  = "log_min_duration_statement"
