@@ -1,4 +1,4 @@
-# Job Market Radar — Sprint Plan
+﻿# Job Market Radar — Sprint Plan
 
 > Biến pipeline P2 (Job-Market-Pipeline-cloud) thành sản phẩm web **public**: xu hướng tuyển kỹ sư toàn cầu và job remote cho sinh viên VN, upload CV để match job.
 
@@ -15,6 +15,11 @@
 | Lương theo level | 38% tin có lương, 19% ghi rõ theo năm; Gold không có level | Level tách từ title; API trả kèm `coverage`; level < 5 tin không hiện percentile |
 | Loader đọc parquet Gold từ S3 | Gold là Iceberg: đọc file trực tiếp lẫn file cũ, bỏ qua snapshot đã pin | Loader đọc marker + Athena `FOR VERSION AS OF`, dùng reader role chỉ đọc |
 | `trend_snapshots` tổng hợp theo tuần | Gold có `skill_demand` theo ngày | Lưu theo ngày, API gom theo tuần (ISO, thứ Hai) |
+| App Runner cho API (S2) | App Runner đóng với khách hàng mới từ 30/4/2026 | API trên Lambda sau CloudFront, RDS private ([ADR 002](docs/adr/002-lambda-and-private-rds.md)) |
+| .NET 9 | Hết hỗ trợ 10/11/2026; Lambda chỉ có runtime dotnet8/dotnet10 | Nâng lên .NET 10 LTS (27/11) |
+| Loader chạy 1 process | Athena/STS là API public, RDS nằm trong VPC không NAT | Tách export (ngoài VPC → S3) và load (trong VPC ← S3) |
+| Redis/ElastiCache trên cloud | ~$12/tháng cho một site ít truy cập | Cache trong bộ nhớ từng instance, key theo run đã load |
+| Domain riêng | Chưa mua | Dùng `*.cloudfront.net`; domain + ACM thêm sau |
 
 ---
 
@@ -97,32 +102,36 @@ job-market-radar/
 | P2 | 2.6 Landing page song ngữ VI/EN | 2h | 2.1 |
 | | **Tổng** | **17h** (P0+P1 = 15h) | |
 
+> Thực hiện 27–28/11, sớm hơn lịch. Hạ tầng đổi sang Lambda + RDS private (xem bảng điều chỉnh và ADR 002).
+
 ### 2.1 Dashboard
-- Biểu đồ: top skill (bar), xu hướng 8 tuần (line), lương theo level (box/bar, kèm tỷ lệ phủ). Thư viện: `ApexCharts.Blazor`
-- Bộ lọc: role family, khoảng thời gian, remote
-- [ ] Có loading state & empty state
-- [ ] Responsive trên mobile
+- Biểu đồ: top skill (bảng xếp hạng có thanh), xu hướng tuần (line), lương theo level (khoảng p25–p75 + median,
+  kèm tỷ lệ phủ). Tự vẽ SVG thay cho `ApexCharts.Blazor` (không JS interop, bundle nhỏ)
+- Bộ lọc: role (trang trends); role, remote, level, skill, từ khoá (trang jobs), lưu trong URL
+- [x] Có loading state & empty state (tuần mới có 1 điểm → câu giải thích thay biểu đồ)
+- [x] Responsive trên mobile (kiểm tra ở 390 px)
 
 ### 2.2 Deploy API
-- Dockerfile multi-stage (`sdk:9.0` build → `aspnet:9.0` runtime)
-- Push ECR → App Runner; connection string lấy từ **Secrets Manager** (*không hard-code*)
+- API chạy trên Lambda (`AddAWSLambdaHosting`), function URL chỉ CloudFront gọi được (OAC)
+- Không có connection string bí mật: API đăng nhập RDS bằng IAM token, role `radar_api` chỉ SELECT
 - Health check `GET /health`
-- [ ] `curl https://api.<domain>/health` → 200
+- [x] `curl https://<dist>.cloudfront.net/health` → 200 (92–129 ms khi warm)
 
 ### 2.3 RDS
-- `db.t4g.micro`, bật extension: `CREATE EXTENSION vector;`
-- Security group chỉ cho App Runner VPC connector truy cập
-- [ ] Loader chạy được vào RDS
+- `db.t4g.micro` PostgreSQL 16, subnet private, không NAT; `vector` do migration tạo
+- Security group chỉ cho các Lambda trong VPC
+- [x] Loader chạy được vào RDS (export 14,5 s, load 33,7 s; 8.736 job, 28/11)
 
 ### 2.4 Frontend hosting
-- `dotnet publish -c Release` → sync `wwwroot` lên S3, CloudFront + ACM cert
-- CORS ở API chỉ cho domain frontend
-- [ ] Mở `https://<domain>` thấy dashboard có dữ liệu thật
+- `dotnet publish` → sync lên S3 private, CloudFront (domain mặc định, HTTPS sẵn)
+- Không cần CORS: site và API cùng một địa chỉ
+- [x] Mở `https://d180f3m2fqs90s.cloudfront.net` thấy dashboard có dữ liệu thật
 
 ### 2.5 CI/CD
-- `ci.yml`: on PR → build + test; on push `main` → build image, push ECR, deploy App Runner, sync S3, invalidate CloudFront
-- Dùng **OIDC** GitHub → AWS (*không lưu access key*)
-- [ ] Merge PR → site tự cập nhật
+- `ci.yml`: PR → build + test + terraform validate + Checkov; push `main` → package, cập nhật 3 Lambda, sync S3,
+  invalidate CloudFront
+- Dùng **OIDC** GitHub → AWS (*không lưu access key*); Terraform apply vẫn làm tay
+- [ ] Merge PR → site tự cập nhật (cần 3 secret trong GitHub)
 
 **DoD S2:** link public chạy, gửi cho 3 bạn trong chương trình dùng thử, ghi feedback vào `docs/feedback.md`.
 
@@ -167,7 +176,7 @@ SELECT id, row_number() OVER (ORDER BY ts_rank(search_vector, websearch_to_tsque
 FROM jobs WHERE is_active AND search_vector @@ websearch_to_tsquery('english', @kw) LIMIT 50;
 ```
 - Gộp bằng **Reciprocal Rank Fusion**: `score = Σ 1/(60 + rank)` (*trộn 2 bảng xếp hạng*)
-- [ ] So sánh 5 CV: vector-only vs hybrid → ghi nhận xét vào `docs/adr/002-hybrid-search.md`
+- [ ] So sánh 5 CV: vector-only vs hybrid → ghi nhận xét vào `docs/adr/003-hybrid-search.md`
 
 ### 3.5 Skill gap
 - Với top 10 job: đếm skill yêu cầu (bảng `job_skills`) mà CV chưa có → "Thiếu Docker (7/10 job), Kafka (4/10)"

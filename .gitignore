@@ -482,3 +482,14 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Terraform (infra/terraform): local state data, values with the AWS account ID, build output
+.terraform/
+*.tfstate
+*.tfstate.*
+infra/terraform/terraform.tfvars
+infra/terraform/backend.hcl
+infra/terraform/.build/
+.terraform.lock.hcl.bak
+# Lambda packages and site build made by scripts/package.ps1
+artifacts/

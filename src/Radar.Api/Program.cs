@@ -7,6 +7,9 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// On AWS Lambda (behind a function URL) requests arrive as Lambda events; elsewhere this does nothing.
+builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
+
 var connection = builder.Configuration.GetConnectionString("Radar");
 if (string.IsNullOrWhiteSpace(connection))
 {
@@ -14,7 +17,17 @@ if (string.IsNullOrWhiteSpace(connection))
         throw new InvalidOperationException("ConnectionStrings:Radar is required outside Development.");
     connection = Database.LocalDevelopment;
 }
-builder.Services.AddDbContext<RadarDbContext>(o => Database.Configure(o, connection));
+if (builder.Configuration.GetValue<bool>("Database:IamAuth"))
+{
+    // RDS: sign in as the read-only API role with an IAM token; no password exists for it.
+    var region = builder.Configuration["AWS_REGION"] ?? "ap-southeast-1";
+    var dataSource = Database.IamDataSource(connection, region);
+    builder.Services.AddDbContext<RadarDbContext>(o => Database.Configure(o, dataSource));
+}
+else
+{
+    builder.Services.AddDbContext<RadarDbContext>(o => Database.Configure(o, connection));
+}
 
 // Redis when configured (shared by every instance), otherwise an in-process cache.
 var redis = builder.Configuration.GetConnectionString("Redis");
@@ -31,12 +44,17 @@ builder.Services.AddScoped<ResponseCache>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+// In production the site and the API share one origin behind CloudFront, so no CORS is needed. Locally the
+// Blazor dev server runs on its own port.
+builder.Services.AddCors(o => o.AddPolicy("dev-web", p => p
+    .WithOrigins(builder.Configuration["DevWebOrigin"] ?? "http://localhost:5185").WithMethods("GET")));
 
 var app = builder.Build();
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
+    app.UseCors("dev-web");
     app.MapOpenApi();
     app.MapScalarApiReference();   // /scalar/v1
     if (app.Configuration.GetValue("Database:MigrateOnStartup", true))

@@ -119,34 +119,61 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
         await copy.CompleteAsync(ct);
     }
 
-    /// <summary>Insert new postings, update changed ones; an identical row is left untouched.</summary>
+    /// <summary>What a posting says. A change here is an update; only then is the search vector recomputed.</summary>
+    private static readonly string[] ContentColumns =
+    [
+        "source", "board_token", "title", "company", "location", "is_remote", "role", "level", "apply_url",
+        "description", "salary_min", "salary_max", "salary_currency", "salary_interval", "salary_range_plausible",
+        "posted_at", "first_seen_at",
+    ];
+
+    /// <summary>
+    /// Insert new postings and rewrite changed ones, then mark every posting in the snapshot as seen.
+    /// <para>
+    /// Two statements on purpose. <c>last_seen_at</c> and the snapshot day change for every open posting every
+    /// night; folding them into the content upsert rewrote all 9,047 rows and recomputed their full-text vectors
+    /// (about 12 s, close to the 30 s command timeout). Now only new or changed postings reach the
+    /// <c>INSERT</c>, and the nightly "seen" update touches no text.
+    /// </para>
+    /// </summary>
     private static async Task<(int Inserted, int Updated)> UpsertJobsAsync(NpgsqlConnection conn, DateOnly day,
         CancellationToken ct)
     {
-        string[] columns =
-        [
-            "source", "board_token", "title", "company", "location", "is_remote", "role", "level", "apply_url",
-            "description", "salary_min", "salary_max", "salary_currency", "salary_interval", "salary_range_plausible",
-            "posted_at", "first_seen_at", "last_seen_at", "last_snapshot_date", "is_active",
-        ];
-        string List(string prefix) => string.Join(", ", columns.Select(c => prefix + c));
+        string List(string prefix) => string.Join(", ", ContentColumns.Select(c => prefix + c));
+        const string textChanged = "(j.title, j.company, j.description) IS DISTINCT FROM (s.title, s.company, s.description)";
         var sql = $"""
-            INSERT INTO jobs (gold_job_id, {List("")})
-            SELECT gold_job_id, {List("").Replace("last_snapshot_date, is_active", "@day, true")} FROM stage_jobs
+            INSERT INTO jobs (gold_job_id, {List("")}, last_seen_at, last_snapshot_date, is_active, search_vector)
+            SELECT s.gold_job_id, {List("s.")}, s.last_seen_at, @day, true,
+                   CASE WHEN j.id IS NULL OR {textChanged} THEN {RadarDbContext.SearchVectorSql("s.")} END
+            FROM stage_jobs s
+            LEFT JOIN jobs j ON j.gold_job_id = s.gold_job_id
+            WHERE j.id IS NULL OR ({List("j.")}) IS DISTINCT FROM ({List("s.")})
             ON CONFLICT (gold_job_id) DO UPDATE SET
-              {string.Join(", ", columns.Select(c => $"{c} = excluded.{c}"))},
+              {string.Join(", ", ContentColumns.Select(c => $"{c} = excluded.{c}"))},
+              last_seen_at = excluded.last_seen_at,
+              last_snapshot_date = excluded.last_snapshot_date,
+              is_active = true,
+              search_vector = coalesce(excluded.search_vector, jobs.search_vector),
               -- A changed description must be embedded again (Sprint 3).
               embedding = CASE WHEN jobs.description IS DISTINCT FROM excluded.description
                                THEN NULL ELSE jobs.embedding END
-            WHERE ({List("jobs.")}) IS DISTINCT FROM ({List("excluded.")})
             RETURNING (xmax = 0) AS inserted
             """;
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("day", day);
         int inserted = 0, updated = 0;
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-            if (reader.GetBoolean(0)) inserted++; else updated++;
+        await using (var cmd = new NpgsqlCommand(sql, conn))
+        {
+            cmd.Parameters.AddWithValue("day", day);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                if (reader.GetBoolean(0)) inserted++; else updated++;
+        }
+
+        await ExecAsync(conn, """
+            UPDATE jobs j SET last_seen_at = s.last_seen_at, last_snapshot_date = @day, is_active = true
+            FROM stage_jobs s
+            WHERE j.gold_job_id = s.gold_job_id
+              AND (j.last_seen_at, j.last_snapshot_date, j.is_active) IS DISTINCT FROM (s.last_seen_at, @day, true)
+            """, ct, ("day", day));
         return (inserted, updated);
     }
 

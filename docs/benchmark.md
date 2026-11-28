@@ -40,6 +40,22 @@ went from about 100 s and three Athena queries to 8.7 s and none.
 
 The database holds 119 MB after the load (embeddings not yet computed).
 
+## On AWS, 28 Nov 2026
+
+First run on the deployed stack (run `6cb1290d…`, snapshot 27 Nov 2026 UTC, 8,736 jobs), measured from the
+function reports in CloudWatch and from a laptop in Vietnam through CloudFront.
+
+| Step | Result |
+| --- | --- |
+| Export (marker, three Athena queries, snapshot file to S3), first start included | 14.5 s, against 85–100 s from the laptop: the 56.7 MB result now downloads inside AWS |
+| Load into an empty RDS database (three migrations, 8,736 inserts, 18,666 job-skill links, 1,637 trend rows) | 33.7 s, 850 MB of 1,024 MB memory used, so the load function goes to 1,536 MB |
+| First API request after deployment (`/api/roles`: start, IAM token, connection, EF model) | 5.1 s |
+| `/health` once warm, five calls | 92–129 ms |
+| `/api/trends?top=5`, warm | 138 ms |
+
+Observed once: the first two `/health` requests right after the load (07:05 UTC) waited 15 s each for a TCP
+connection to the database and failed; every request since connected normally. Watched, not yet explained.
+
 ## API, 27 Nov 2026
 
 Setup: the same stack, API in Release on `127.0.0.1`, Redis cache. Each endpoint: Redis flushed,

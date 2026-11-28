@@ -1,0 +1,39 @@
+@* Ranked skills as a table: every value is printed, the bar shows proportion at a glance. One series, one color. *@
+
+<table class="ranking">
+    <caption class="visually-hidden">Most requested skills, share of postings</caption>
+    <thead>
+        <tr>
+            <th scope="col" class="rank">#</th>
+            <th scope="col">Skill</th>
+            <th scope="col" class="barcell"><span class="visually-hidden">Share as a bar</span></th>
+            <th scope="col" class="num">Share</th>
+            <th scope="col" class="num">Postings</th>
+            <th scope="col" class="num companies">Employers</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var s in Skills)
+        {
+            <tr>
+                <td class="rank">@s.Rank</td>
+                <td class="skill">@s.Skill</td>
+                <td class="barcell"><div class="bar" style="width:@Width(s.SharePct)"></div></td>
+                <td class="num">@Format.Pct(s.SharePct)</td>
+                <td class="num">@Format.Count(s.JobCount)</td>
+                <td class="num companies muted">@Format.Count(s.CompanyCount)</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SkillTrend> Skills { get; set; } = [];
+
+    // Bars share one scale: the top skill fills the column.
+    private string Width(decimal share)
+    {
+        var max = Skills.Count == 0 ? 1 : Math.Max(Skills.Max(s => s.SharePct), 1);
+        return (share / max * 100m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+}

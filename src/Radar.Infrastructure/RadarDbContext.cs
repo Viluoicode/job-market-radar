@@ -9,6 +9,14 @@ public class RadarDbContext(DbContextOptions<RadarDbContext> options) : DbContex
     public const int EmbeddingDimensions = 1024;   // Bedrock Titan Text Embeddings v2
     public const string SearchVector = "SearchVector";
 
+    /// <summary>Full-text vector of a posting: title weighs most, then company, then description. The Loader
+    /// writes it only when one of the three changes. As a stored generated column it was recomputed on every
+    /// write, about 12 s for 9,047 postings, every night (measured 27 Nov 2026).</summary>
+    public static string SearchVectorSql(string alias) =>
+        $"setweight(to_tsvector('english', coalesce({alias}title, '')), 'A') || " +
+        $"setweight(to_tsvector('english', coalesce({alias}company, '')), 'B') || " +
+        $"setweight(to_tsvector('english', coalesce({alias}description, '')), 'C')";
+
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Skill> Skills => Set<Skill>();
     public DbSet<JobSkill> JobSkills => Set<JobSkill>();
@@ -22,6 +30,9 @@ public class RadarDbContext(DbContextOptions<RadarDbContext> options) : DbContex
 
         b.Entity<Job>(e =>
         {
+            // Free space on each page lets the nightly "seen again" update stay on the page without touching
+            // any index (a HOT update): 10 s -> 4.4 s for 9,047 postings, measured 27 Nov 2026.
+            e.HasStorageParameter("fillfactor", 70);
             e.HasIndex(j => j.GoldJobId).IsUnique();   // reloads update, never duplicate
             e.Property(j => j.GoldJobId).HasMaxLength(64);
             e.Property(j => j.Source).HasMaxLength(32);
@@ -29,12 +40,8 @@ public class RadarDbContext(DbContextOptions<RadarDbContext> options) : DbContex
             e.Property(j => j.SalaryInterval).HasMaxLength(8);
             e.Property(j => j.Level).HasConversion<string>().HasMaxLength(16);
             e.Property(j => j.Embedding).HasColumnType($"vector({EmbeddingDimensions})");
-            // Full-text search: title weighs most, then company, then description.
-            e.Property<NpgsqlTsVector>(SearchVector)
-                .HasComputedColumnSql(
-                    "setweight(to_tsvector('english', coalesce(title, '')), 'A') || " +
-                    "setweight(to_tsvector('english', coalesce(company, '')), 'B') || " +
-                    "setweight(to_tsvector('english', coalesce(description, '')), 'C')", stored: true);
+            // Full-text search, written by the Loader (see SearchVectorSql).
+            e.Property<NpgsqlTsVector>(SearchVector);
             e.HasIndex(SearchVector).HasMethod("GIN");
             e.HasIndex(j => j.Embedding).HasMethod("hnsw").HasOperators("vector_cosine_ops");
             e.HasIndex(j => j.PostedAt);

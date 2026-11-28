@@ -1,0 +1,2 @@
+﻿# Copy to backend.hcl (not committed) and put the pipeline's state bucket name in it.
+bucket = "jobmarket-aws-tfstate-<account-id>-ap-southeast-1"
