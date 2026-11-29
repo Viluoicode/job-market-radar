@@ -1,5 +1,10 @@
 # One role per function, each with only what that function does.
 
+locals {
+  # BedrockEmbeddingClient.ModelId in src/Radar.Infrastructure.
+  embedding_model_arn = "arn:${data.aws_partition.current.partition}:bedrock:${var.region}::foundation-model/cohere.embed-multilingual-v3"
+}
+
 data "aws_iam_policy_document" "lambda_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -62,12 +67,37 @@ resource "aws_iam_role_policy" "api" {
   policy = data.aws_iam_policy_document.api.json
 }
 
-# export: become the pipeline's read-only reader for Gold; write snapshot files.
+# cv: embed with one model, and start the api function. No database, no storage.
+data "aws_iam_policy_document" "cv" {
+  statement {
+    sid       = "EmbedTheCv"
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.embedding_model_arn]
+  }
+  statement {
+    sid       = "AskTheApiForTheMatch"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_function.this["api"].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "cv" {
+  name   = "embed-and-match"
+  role   = aws_iam_role.function["cv"].id
+  policy = data.aws_iam_policy_document.cv.json
+}
+
+# export: become the pipeline's read-only reader for Gold; embed postings; write snapshot and embeddings files.
 data "aws_iam_policy_document" "export" {
   statement {
     sid       = "ReadGoldAsThePipelineReader"
     actions   = ["sts:AssumeRole"]
     resources = [var.pipeline_reader_role_arn]
+  }
+  statement {
+    sid       = "EmbedPostings"
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.embedding_model_arn]
   }
   statement {
     sid       = "WriteSnapshots"

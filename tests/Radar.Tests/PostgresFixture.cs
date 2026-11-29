@@ -74,10 +74,21 @@ public sealed class PostgresCollection : ICollectionFixture<PostgresFixture>
 /// <summary>Small, realistic Gold snapshots built in code.</summary>
 public static class Gold
 {
+    /// <summary>The pipeline's real skill dictionary (Fixtures/skill_dictionary.json).</summary>
+    public static readonly IReadOnlyList<GoldSkill> Dictionary = LoadDictionary();
+
+    private static List<GoldSkill> LoadDictionary()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "skill_dictionary.json");
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        return json.RootElement.EnumerateArray().Select(e => new GoldSkill(e.GetProperty("skill").GetString()!,
+            e.GetProperty("category").GetString()!, e.GetProperty("pattern").GetString()!)).ToList();
+    }
+
     public static GoldPublication Publication(string run, DateOnly day) => new(run, day,
         new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
         new Dictionary<string, string> { ["fact_job_posting"] = "1", ["job_detail"] = "2", ["skill_demand"] = "3",
-                                         ["demand_by_role"] = "4" });
+                                         ["demand_by_role"] = "4", ["skill_dictionary"] = "5" });
 
     public static GoldJob Job(string id, string title, string role, string[] skills, string description = "text",
         decimal? salaryMin = null, decimal? salaryMax = null, bool? remote = null, DateOnly? seen = null) =>
@@ -99,6 +110,46 @@ public static class Gold
             .ToList();
         var roles = jobs.Where(j => j.Role is not null).GroupBy(j => j.Role!)
             .Select(g => new GoldRoleDemand(day, g.Key, g.Count())).ToList();
-        return new GoldSnapshot(Publication(run, day), jobs, demand, roles);
+        return new GoldSnapshot(Publication(run, day), jobs, demand, roles, Dictionary);
+    }
+}
+
+/// <summary>
+/// A stand-in for Bedrock: a bag of words hashed into the 1,024 dimensions, unit length. Texts that share words
+/// are close, which is all ranking tests need. Counts its calls.
+/// </summary>
+public sealed class FakeEmbeddingClient : IEmbeddingClient
+{
+    public int Calls;
+    public int Texts;
+    public bool Fail;
+
+    public string Model => "fake-bag-of-words";
+
+    public Task<float[][]> EmbedAsync(IReadOnlyList<string> texts, EmbeddingPurpose purpose, CancellationToken ct)
+    {
+        if (Fail) throw new Amazon.Runtime.AmazonServiceException("throttled");
+        Interlocked.Increment(ref Calls);
+        Interlocked.Add(ref Texts, texts.Count);
+        return Task.FromResult(texts.Select(Vector).ToArray());
+    }
+
+    public static float[] Vector(string text)
+    {
+        var v = new float[RadarDbContext.EmbeddingDimensions];
+        foreach (var word in text.ToLowerInvariant().Split([' ', '\n', ',', '.', ':', '(', ')'],
+                     StringSplitOptions.RemoveEmptyEntries))
+            v[(int)((uint)StableHash(word) % (uint)v.Length)] += 1;
+        return Vectors.MeanNormalized([v]);
+    }
+
+    private static int StableHash(string s)
+    {
+        unchecked
+        {
+            var h = 17;
+            foreach (var c in s) h = h * 31 + c;
+            return h;
+        }
     }
 }

@@ -41,16 +41,18 @@ public sealed class AwsGoldSource(GoldOptions options, ILogger<AwsGoldSource> lo
     {
         var (s3, athena) = await ClientsAsync(ct);
         var runner = new AthenaRunner(athena, s3, options, log);
-        // The three pinned queries run at the same time. Measured locally this gains nothing (the
-        // download dominates), but it costs nothing either.
+        // The pinned queries run at the same time. Measured locally this gains nothing (the download
+        // dominates), but it costs nothing either.
         var jobs = runner.RunAsync(GoldSql.Jobs(publication), ct);
         var skills = runner.RunAsync(GoldSql.SkillDemand(publication), ct);
         var roles = runner.RunAsync(GoldSql.RoleDemand(publication), ct);
-        await Task.WhenAll(jobs, skills, roles);
+        var dictionary = runner.RunAsync(GoldSql.SkillDictionary(publication), ct);
+        await Task.WhenAll(jobs, skills, roles, dictionary);
         return new GoldSnapshot(publication,
             (await jobs).Records().Select(GoldJob.From).ToList(),
             (await skills).Records().Select(GoldSkillDemand.From).ToList(),
-            (await roles).Records().Select(GoldRoleDemand.From).ToList());
+            (await roles).Records().Select(GoldRoleDemand.From).ToList(),
+            (await dictionary).Records().Select(GoldSkill.From).ToList());
     }
 
     public void Dispose()

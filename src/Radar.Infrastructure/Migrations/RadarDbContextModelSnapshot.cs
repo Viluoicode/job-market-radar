@@ -55,6 +55,11 @@ namespace Radar.Infrastructure.Migrations
                         .HasColumnType("vector(1024)")
                         .HasColumnName("embedding");
 
+                    b.Property<string>("EmbeddingHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("embedding_hash");
+
                     b.Property<DateTimeOffset>("FirstSeenAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("first_seen_at");
@@ -270,6 +275,10 @@ namespace Radar.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("name");
+
+                    b.Property<string>("Pattern")
+                        .HasColumnType("text")
+                        .HasColumnName("pattern");
 
                     b.HasKey("Id")
                         .HasName("pk_skills");

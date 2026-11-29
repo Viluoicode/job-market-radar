@@ -1,0 +1,342 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Radar.Api.Endpoints;
+using Radar.Api.Services;
+using Radar.Domain;
+using Radar.Infrastructure;
+using Radar.Loader;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
+
+namespace Radar.Tests;
+
+public class SkillMatcherTests
+{
+    private static readonly SkillMatcher Matcher = new(Gold.Dictionary.Select(d => d.ToDefinition()));
+
+    // The pipeline's own cases (tests/test_silver_to_gold.py): the published regexes must read the same in .NET.
+    [Theory]
+    [InlineData("Java and JavaScript", "Java,JavaScript")]
+    [InlineData("NoSQL, MySQL and SQL", "MySQL,NoSQL,SQL")]
+    [InlineData("Python, Go, or Rust", "Go,Python,Rust")]
+    [InlineData("Backend Engineer (Go)", "Go")]
+    [InlineData("you will go to market and make good calls", "")]
+    [InlineData("C# and .NET Core, ASP.NET", ".NET,C#")]
+    [InlineData("C++ and CPP", "C++")]
+    [InlineData("react quickly to incidents", "")]
+    [InlineData("Spring Boot", "Spring")]
+    [InlineData("spring 2027 internship", "")]
+    [InlineData("Apache Spark and Kafka", "Kafka,Spark")]
+    [InlineData("helm charts on k8s", "Helm,Kubernetes")]
+    [InlineData("git and GitHub Actions", "Git,GitHub Actions")]
+    [InlineData("SwiftUI", "Swift")]
+    [InlineData("Node.js", "Node.js")]
+    public void The_pipeline_regexes_find_the_same_skills_in_dotnet(string text, string expected) =>
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), Matcher.Find("", text));
+
+    [Fact]
+    public void Every_published_pattern_compiles_and_only_the_first_20000_characters_count()
+    {
+        Assert.Equal(83, Matcher.Count);
+        Assert.Equal(["Rust"], Matcher.Find("Rust Engineer", null));
+        Assert.Empty(Matcher.Find("", new string('x', SkillMatcher.TextLimit) + " Kafka"));
+    }
+
+    [Theory]
+    [InlineData("Databricks", "Databricks", true)]
+    [InlineData("Elasticsearch", "Elastic", true)]
+    [InlineData("Go", "Gong", false)]
+    [InlineData("Git", "GitLab", false)]
+    public void The_employer_rule_matches_the_pipeline(string skill, string company, bool expected) =>
+        Assert.Equal(expected, SkillMatcher.IsEmployerName(skill, company));
+
+    [Fact]
+    public void Parity_with_gold_counts_only_real_disagreements()
+    {
+        var snapshot = Gold.Snapshot("run-1", new DateOnly(2026, 11, 26),
+            Gold.Job("a", "Data Engineer", "Data Engineer", ["Python", "SQL"], "Python and SQL"),
+            Gold.Job("b", "Backend Engineer", "Backend Engineer", ["Go"], "Go and Kafka"));   // Kafka missing in Gold
+        var parity = SkillParity.Check(snapshot);
+        Assert.Equal((2, 1), (parity.Checked, parity.Mismatched));
+        Assert.Contains("Kafka", parity.Examples.Single());
+    }
+}
+
+public class CvReadingTests
+{
+    public static byte[] Pdf(params string[] lines)
+    {
+        var builder = new PdfDocumentBuilder();
+        var page = builder.AddPage(PageSize.A4);
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        for (var i = 0; i < lines.Length; i++)
+            page.AddText(lines[i], 10, new PdfPoint(40, 800 - 14 * i), font);
+        return builder.Build();
+    }
+
+    public static readonly string[] DataEngineerCv =
+    [
+        "Nguyen Van A - Data Engineer",
+        "Five years building batch and streaming data pipelines.",
+        "Built Kafka streaming pipelines into a lakehouse with Spark and Python.",
+        "Orchestrated jobs with Airflow; modelled the warehouse with dbt.",
+        "Tools: Python, Spark, Kafka, Airflow, AWS.",
+    ];
+
+    [Fact]
+    public void The_text_of_a_pdf_cv_is_read_in_order()
+    {
+        var text = CvText.Extract(Pdf(DataEngineerCv));
+        Assert.Contains("Kafka streaming pipelines", text);
+        Assert.True(text.IndexOf("Nguyen", StringComparison.Ordinal) < text.IndexOf("Tools", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Files_without_readable_text_are_refused_with_a_reason()
+    {
+        Assert.Contains("not a PDF", Assert.Throws<CvRejectedException>(() => CvText.Extract("hello"u8.ToArray())).Message);
+        Assert.Contains("No text", Assert.Throws<CvRejectedException>(() => CvText.Extract(Pdf("Short"))).Message);
+        var broken = "%PDF-1.7 broken"u8.ToArray();
+        Assert.Contains("could not be read", Assert.Throws<CvRejectedException>(() => CvText.Extract(broken)).Message);
+    }
+
+    [Fact]
+    public void A_long_cv_is_cut_into_model_sized_pieces_at_spaces()
+    {
+        var text = string.Join(" ", Enumerable.Repeat("pipeline", 700));   // 6,299 characters
+        var chunks = CvEmbedder.Chunks(text, BedrockEmbeddingClient.MaxChars).ToList();
+        Assert.All(chunks, c => Assert.True(c.Length <= BedrockEmbeddingClient.MaxChars));
+        Assert.All(chunks, c => Assert.DoesNotContain("pipelinepipeline", c));
+        Assert.Equal(text.Replace(" ", ""), string.Concat(chunks).Replace(" ", ""));
+    }
+}
+
+public class EmbeddingTests
+{
+    private static readonly GoldJob[] Jobs =
+    [
+        Gold.Job("a", "Data Engineer", "Data Engineer", ["Python"], "Python pipelines"),
+        Gold.Job("b", "Backend Engineer", "Backend Engineer", ["Go"], "Go services"),
+    ];
+
+    [Fact]
+    public async Task Only_postings_whose_text_is_new_are_sent_to_the_model()
+    {
+        var client = new FakeEmbeddingClient();
+        var embedder = new JobEmbedder(client, NullLogger<JobEmbedder>.Instance);
+        var (first, stats) = await embedder.EmbedAsync(Jobs, null, null, default);
+        Assert.Equal((2, 2, 0), (stats.Postings, stats.Embedded, stats.Reused));
+
+        var edited = Jobs.Append(Gold.Job("c", "ML Engineer", "ML / AI Engineer", ["PyTorch"])).ToList();
+        var (second, again) = await embedder.EmbedAsync(edited, first, null, default);
+        Assert.Equal((3, 1, 2), (again.Postings, again.Embedded, again.Reused));
+        Assert.Equal(3, client.Texts);
+        Assert.Equal(3, second.Vectors.Count);
+
+        // A cache of another model is not reused.
+        var (_, other) = await embedder.EmbedAsync(Jobs, new EmbeddingSet("other-model", first.Vectors.ToDictionary()), null, default);
+        Assert.Equal(2, other.Embedded);
+    }
+
+    [Fact]
+    public async Task The_time_budget_keeps_what_is_done_and_engineering_postings_go_first()
+    {
+        var client = new FakeEmbeddingClient();
+        var sales = Enumerable.Range(0, 100).Select(i => Gold.Job($"a{i:000}", $"Sales {i}", null!, []));
+        var jobs = sales.Append(Gold.Job("z", "Data Engineer", "Data Engineer", ["Python"])).ToList();
+        // One token per minute: the second batch is due far beyond the budget, so only the first is sent.
+        var embedder = new JobEmbedder(client, NullLogger<JobEmbedder>.Instance, 1, TimeSpan.FromMinutes(7));
+        var (set, stats) = await embedder.EmbedAsync(jobs, null, null, default);
+        Assert.Equal((101, 96, 5), (stats.Postings, stats.Embedded, stats.Remaining));
+        Assert.Contains(EmbeddingText.Hash(EmbeddingText.For(jobs[^1])), set.Vectors.Keys);   // has a role family
+
+        // The next export continues from the cache.
+        var (rest, after) = await embedder.EmbedAsync(jobs, set, null, default);
+        Assert.Equal((5, 96, 0), (after.Embedded, after.Reused, after.Remaining));
+        Assert.Equal(101, rest.Vectors.Count);
+    }
+
+    [Fact]
+    public async Task A_model_failure_leaves_postings_without_vectors_instead_of_failing_the_export()
+    {
+        var embedder = new JobEmbedder(new FakeEmbeddingClient { Fail = true }, NullLogger<JobEmbedder>.Instance);
+        var (set, stats) = await embedder.EmbedAsync(Jobs, null, null, default);
+        Assert.Empty(set.Vectors);
+        Assert.Equal(2, stats.Remaining);
+    }
+
+    [Fact]
+    public async Task The_embeddings_file_round_trips()
+    {
+        var set = new EmbeddingSet("m", Jobs.Select(EmbeddingText.For)
+            .ToDictionary(EmbeddingText.Hash, FakeEmbeddingClient.Vector));
+        using var file = new MemoryStream();
+        await set.WriteAsync(file, default);
+        file.Position = 0;
+        var read = EmbeddingSet.Read(file);
+        Assert.Equal("m", read.Model);
+        Assert.Equal(set.Vectors.Keys.Order(), read.Vectors.Keys.Order());
+        Assert.All(set.Vectors, kv => Assert.Equal(kv.Value, read.Vectors[kv.Key]));
+    }
+
+    [Fact]
+    public void The_hash_follows_the_text_a_posting_is_embedded_from()
+    {
+        var job = Jobs[0];
+        Assert.Equal(EmbeddingText.Hash(EmbeddingText.For(job)), EmbeddingText.Hash(EmbeddingText.For(job with { })));
+        Assert.NotEqual(EmbeddingText.Hash(EmbeddingText.For(job)),
+            EmbeddingText.Hash(EmbeddingText.For(job with { Title = "Senior Data Engineer" })));
+        // Being seen again is not a new text: no new vector every night.
+        Assert.Equal(EmbeddingText.Hash(EmbeddingText.For(job)),
+            EmbeddingText.Hash(EmbeddingText.For(job with { LastSeenAt = job.LastSeenAt.AddDays(1) })));
+        Assert.True(EmbeddingText.For(job with { Description = new string('x', 5000) }).Length <= BedrockEmbeddingClient.MaxChars);
+    }
+
+    [Fact]
+    public void The_cv_function_calls_the_api_function_with_an_http_api_event()
+    {
+        var json = JsonSerializer.Serialize(LambdaCvMatcher.Event("""{"text":"x"}"""));
+        using var e = JsonDocument.Parse(json);
+        Assert.Equal("2.0", e.RootElement.GetProperty("version").GetString());
+        Assert.Equal(LambdaCvMatcher.Path, e.RootElement.GetProperty("rawPath").GetString());
+        Assert.Equal("POST", e.RootElement.GetProperty("requestContext").GetProperty("http").GetProperty("method").GetString());
+        Assert.False(e.RootElement.GetProperty("isBase64Encoded").GetBoolean());
+    }
+}
+
+[Collection(PostgresCollection.Name)]
+public class CvMatchApiTests(PostgresFixture postgres)
+{
+    private async Task<HttpClient> ClientAsync(FakeEmbeddingClient? model = null)
+    {
+        var connection = await postgres.NewDatabaseAsync();
+        var day = new DateOnly(2026, 11, 26);
+        var snapshot = Gold.Snapshot("run-1", day,
+            Gold.Job("stream", "Senior Data Engineer", "Data Engineer", ["Kafka", "Python", "Spark"],
+                "Build Kafka streaming pipelines with Spark and Python", remote: true),
+            Gold.Job("batch", "Data Engineer", "Data Engineer", ["Airflow", "Python", "SQL", "Snowflake"],
+                "Batch pipelines in Airflow and SQL on Snowflake"),
+            Gold.Job("web", "Frontend Engineer", "Frontend Engineer", ["React", "TypeScript"],
+                "React and TypeScript user interfaces"),
+            // The same job listed for another city: shown once.
+            Gold.Job("batch2", "Data Engineer", "Data Engineer", ["Airflow", "Python", "SQL", "Snowflake"],
+                "Batch pipelines in Airflow and SQL on Snowflake, Berlin") with { Company = "Acme batch" },
+            Gold.Job("go", "Backend Engineer", "Backend Engineer", ["Go", "PostgreSQL"], "Go services on PostgreSQL"));
+        var embeddings = new EmbeddingSet("fake", snapshot.Jobs.Select(EmbeddingText.For)
+            .ToDictionary(EmbeddingText.Hash, FakeEmbeddingClient.Vector));
+        await using (var db = new RadarDbContext(Database.Options(connection)))
+            await new PostgresLoader(db, NullLogger<PostgresLoader>.Instance).LoadAsync(snapshot, embeddings, false, default);
+
+        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Development");
+            b.UseSetting("ConnectionStrings:Radar", connection);
+            b.UseSetting("Database:MigrateOnStartup", "false");
+            b.ConfigureTestServices(s => s.AddSingleton<IEmbeddingClient>(model ?? new FakeEmbeddingClient()));
+        });
+        return factory.CreateClient();
+    }
+
+    private static async Task<HttpResponseMessage> Upload(HttpClient client, byte[] pdf, string type = "application/pdf")
+    {
+        var content = new ByteArrayContent(pdf);
+        content.Headers.ContentType = new MediaTypeHeaderValue(type);
+        return await client.PostAsync("/api/cv/match", content);
+    }
+
+    [DockerFact]
+    public async Task A_cv_gets_ranked_postings_and_the_skills_it_lacks()
+    {
+        var client = await ClientAsync();
+        var response = await Upload(client, CvReadingTests.Pdf(CvReadingTests.DataEngineerCv));
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        // Ordinal order, as the pipeline sorts skills (upper case first).
+        Assert.Equal(["AWS", "Airflow", "Kafka", "Python", "Spark", "dbt"],
+            body.GetProperty("cvSkills").EnumerateArray().Select(s => s.GetString()));
+        var jobs = body.GetProperty("jobs").EnumerateArray().ToList();
+        Assert.Equal("Senior Data Engineer", jobs[0].GetProperty("title").GetString());   // closest by meaning and skills
+        Assert.Equal(["Kafka", "Python", "Spark"], jobs[0].GetProperty("matchedSkills").EnumerateArray().Select(s => s.GetString()));
+        Assert.Empty(jobs[0].GetProperty("missingSkills").EnumerateArray());
+        var batch = jobs.Single(j => j.GetProperty("title").GetString() == "Data Engineer");
+        Assert.Equal(["SQL", "Snowflake"], batch.GetProperty("missingSkills").EnumerateArray().Select(s => s.GetString()));
+        Assert.Equal(1, batch.GetProperty("sameTitle").GetInt32());
+        var sql = body.GetProperty("missing").EnumerateArray().Single(g => g.GetProperty("skill").GetString() == "SQL");
+        Assert.Equal(1, sql.GetProperty("jobs").GetInt32());                  // counted once, not per city
+        Assert.Equal((5, 5), (body.GetProperty("activeJobs").GetInt32(), body.GetProperty("jobsWithVectors").GetInt32()));
+
+        var remoteOnly = await (await client.PostAsync("/api/cv/match?remote=true",
+                new ByteArrayContent(CvReadingTests.Pdf(CvReadingTests.DataEngineerCv))
+                    { Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") } }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["Senior Data Engineer"], remoteOnly.GetProperty("jobs").EnumerateArray().Select(j => j.GetProperty("title").GetString()));
+    }
+
+    [DockerFact]
+    public async Task The_same_file_again_costs_no_second_model_call()
+    {
+        var model = new FakeEmbeddingClient();
+        var client = await ClientAsync(model);
+        var pdf = CvReadingTests.Pdf(CvReadingTests.DataEngineerCv);
+        var first = await (await Upload(client, pdf)).Content.ReadAsStringAsync();
+        var second = await (await Upload(client, pdf)).Content.ReadAsStringAsync();
+        Assert.Equal(first, second);
+        Assert.Equal(1, model.Calls);
+    }
+
+    [DockerFact]
+    public async Task An_unavailable_model_is_503_and_too_many_uploads_are_429()
+    {
+        var client = await ClientAsync(new FakeEmbeddingClient { Fail = true });
+        var pdf = CvReadingTests.Pdf(CvReadingTests.DataEngineerCv);
+        for (var i = 0; i < CvEndpoints.RequestsPerMinute; i++)
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Upload(client, pdf)).StatusCode);
+        var limited = await Upload(client, pdf);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        // Only uploads are limited.
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+    }
+
+    [DockerFact]
+    public async Task The_cv_function_reads_the_reply_of_the_api_function()
+    {
+        var client = await ClientAsync();
+        var text = string.Join("\n", CvReadingTests.DataEngineerCv);
+        var reply = await client.PostAsJsonAsync(LambdaCvMatcher.Path,
+            new CvMatchRequest(text, FakeEmbeddingClient.Vector(text)));
+        reply.EnsureSuccessStatusCode();
+        // What Lambda returns for an HTTP API event: the body as text inside a status envelope.
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
+            { statusCode = 200, body = await reply.Content.ReadAsStringAsync(), isBase64Encoded = false });
+        var match = LambdaCvMatcher.Read(new MemoryStream(payload));
+        Assert.Equal("Senior Data Engineer", match.Jobs[0].Title);
+        Assert.Equal(JobLevel.Senior, match.Jobs[0].Level);
+        Assert.Equal((1, 1), (match.Jobs[0].VectorRank, match.Jobs[0].KeywordRank));
+        var error = JsonSerializer.SerializeToUtf8Bytes(new { statusCode = 500, body = "boom", isBase64Encoded = false });
+        Assert.Throws<InvalidOperationException>(() => LambdaCvMatcher.Read(new MemoryStream(error)));
+    }
+
+    [DockerFact]
+    public async Task Wrong_files_get_a_clear_error_and_nothing_is_matched()
+    {
+        var client = await ClientAsync();
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType,
+            (await Upload(client, CvReadingTests.Pdf(CvReadingTests.DataEngineerCv), "image/png")).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Upload(client, new byte[CvText.MaxBytes + 1])).StatusCode);
+        var scanned = await Upload(client, CvReadingTests.Pdf("Scan"));
+        Assert.Equal(HttpStatusCode.BadRequest, scanned.StatusCode);
+        Assert.Contains("No text", await scanned.Content.ReadAsStringAsync());
+    }
+}

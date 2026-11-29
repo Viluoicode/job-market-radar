@@ -23,6 +23,13 @@ public static class GoldSql
         WHERE snapshot_date <= DATE '{p.SnapshotDate:yyyy-MM-dd}'
         """;
 
+    /// <summary>The regexes this run matched skills with (one row per skill).</summary>
+    public static string SkillDictionary(GoldPublication p) => $"""
+        SELECT skill, category, pattern
+        FROM skill_dictionary FOR VERSION AS OF {p.Version("skill_dictionary")}
+        WHERE snapshot_date = DATE '{p.SnapshotDate:yyyy-MM-dd}'
+        """;
+
     public static string RoleDemand(GoldPublication p) => $"""
         SELECT CAST(snapshot_date AS varchar) AS snapshot_date, role, job_count
         FROM demand_by_role FOR VERSION AS OF {p.Version("demand_by_role")}

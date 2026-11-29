@@ -8,7 +8,7 @@ using Radar.Infrastructure;
 namespace Radar.Loader;
 
 public sealed record LoadResult(bool Skipped, string Reason, int Inserted, int Updated, int Unchanged, int Deactivated,
-    int JobSkills, int TrendRows, int RoleRows);
+    int JobSkills, int TrendRows, int RoleRows, int Embeddings = 0);
 
 /// <summary>
 /// Writes one Gold snapshot to Postgres in a single transaction, idempotently:
@@ -32,11 +32,16 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
         return newest > p.SnapshotDate ? $"snapshot {p.SnapshotDate} is older than the loaded {newest}" : null;
     }
 
-    public async Task<LoadResult> LoadAsync(GoldSnapshot gold, bool force, CancellationToken ct)
+    public Task<LoadResult> LoadAsync(GoldSnapshot gold, bool force, CancellationToken ct) =>
+        LoadAsync(gold, null, force, ct);
+
+    /// <param name="embeddings">Vectors by <see cref="EmbeddingText.Hash"/>; a posting gets a new vector only
+    /// when its hash differs from the stored one. Null leaves every vector as it is.</param>
+    public async Task<LoadResult> LoadAsync(GoldSnapshot gold, EmbeddingSet? embeddings, bool force, CancellationToken ct)
     {
         var p = gold.Publication;
         if (await SkipReasonAsync(p, force, ct) is { } reason)
-            return new LoadResult(true, reason, 0, 0, 0, 0, 0, 0, 0);
+            return new LoadResult(true, reason, 0, 0, 0, 0, 0, 0, 0, await CompleteEmbeddingsAsync(gold, embeddings, ct));
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -50,9 +55,10 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
         var jobSkills = await ReplaceJobSkillsAsync(conn, ct);
         var trendRows = await ReplaceTrendsAsync(conn, gold.SkillDemand, ct);
         var roleRows = await ReplaceRoleDemandAsync(conn, gold.RoleDemand, ct);
+        var vectors = embeddings is null ? 0 : await WriteEmbeddingsAsync(conn, gold.Jobs, embeddings, ct);
 
         var result = new LoadResult(false, "loaded", inserted, updated, gold.Jobs.Count - inserted - updated,
-            deactivated, jobSkills, trendRows, roleRows);
+            deactivated, jobSkills, trendRows, roleRows, vectors);
         await ExecAsync(conn, """
             INSERT INTO load_runs (pipeline_run_id, snapshot_date, fact_snapshot_id, jobs_inserted, jobs_updated,
                                    jobs_unchanged, jobs_deactivated, trend_rows, loaded_at)
@@ -68,17 +74,91 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
         return result;
     }
 
+    /// <summary>Every skill the run names, with its category and, from the dictionary, its regex. A skill that
+    /// leaves the dictionary keeps its row (old postings and trends refer to it) but loses its pattern, so CVs
+    /// are no longer matched against it.</summary>
     private static async Task UpsertSkillsAsync(NpgsqlConnection conn, GoldSnapshot gold, CancellationToken ct)
     {
-        var categories = gold.SkillDemand.GroupBy(s => s.Skill).ToDictionary(g => g.Key, g => g.First().Category);
+        var skills = gold.Dictionary.ToDictionary(d => d.Skill, d => (d.Category, (string?)d.Pattern));
+        foreach (var s in gold.SkillDemand)
+            skills.TryAdd(s.Skill, (s.Category, null));
         foreach (var name in gold.Jobs.SelectMany(j => j.Skills))
-            categories.TryAdd(name, "other");
+            skills.TryAdd(name, ("other", null));
         await ExecAsync(conn, """
-            INSERT INTO skills (name, category) SELECT * FROM unnest(@names, @cats)
-            ON CONFLICT (name) DO UPDATE SET category = excluded.category
-              WHERE skills.category IS DISTINCT FROM excluded.category
-            """, ct, ("names", categories.Keys.ToArray()), ("cats", categories.Values.ToArray()));
+            INSERT INTO skills (name, category, pattern) SELECT * FROM unnest(@names, @cats, @patterns)
+            ON CONFLICT (name) DO UPDATE SET category = excluded.category, pattern = excluded.pattern
+              WHERE (skills.category, skills.pattern) IS DISTINCT FROM (excluded.category, excluded.pattern)
+            """, ct, ("names", skills.Keys.ToArray()), ("cats", skills.Values.Select(v => v.Category).ToArray()),
+            ("patterns", skills.Values.Select(v => v.Item2).ToArray()));
     }
+
+    /// <summary>The same run exported again with more vectors (an export may stop at its time budget): write
+    /// those, and nothing else. An older run writes nothing.</summary>
+    private async Task<int> CompleteEmbeddingsAsync(GoldSnapshot gold, EmbeddingSet? embeddings, CancellationToken ct)
+    {
+        if (embeddings is null) return 0;
+        var latest = await db.LoadRuns.OrderByDescending(r => r.LoadedAt).Select(r => r.PipelineRunId)
+            .FirstOrDefaultAsync(ct);
+        if (latest != gold.Publication.RunId) return 0;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var written = await WriteEmbeddingsAsync((NpgsqlConnection)db.Database.GetDbConnection(), gold.Jobs,
+            embeddings, ct);
+        await tx.CommitAsync(ct);
+        return written;
+    }
+
+    /// <summary>
+    /// Store the vector of every posting whose embedding text changed (hash differs) and whose new vector the
+    /// file has. Unchanged postings are not staged at all: on a normal night that is nearly all of them.
+    /// </summary>
+    private static async Task<int> WriteEmbeddingsAsync(NpgsqlConnection conn, IReadOnlyList<GoldJob> jobs,
+        EmbeddingSet embeddings, CancellationToken ct)
+    {
+        var stored = new Dictionary<string, string?>();
+        await using (var cmd = new NpgsqlCommand(
+                         "SELECT gold_job_id, embedding_hash FROM jobs WHERE gold_job_id = ANY(@ids)", conn))
+        {
+            cmd.Parameters.AddWithValue("ids", jobs.Select(j => j.GoldJobId).ToArray());
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                stored[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+
+        var changed = jobs.Select(j => (Job: j, Hash: EmbeddingText.Hash(EmbeddingText.For(j))))
+            .Where(x => stored.GetValueOrDefault(x.Job.GoldJobId) != x.Hash && embeddings.Vectors.ContainsKey(x.Hash))
+            .ToList();
+        if (changed.Count == 0) return 0;
+
+        await ExecAsync(conn, $"""
+            CREATE TEMP TABLE stage_embeddings (gold_job_id text, hash text,
+              embedding vector({RadarDbContext.EmbeddingDimensions})) ON COMMIT DROP
+            """, ct);
+        // Inserting into the HNSW index is the slow part (9,047 vectors: 95 s on a 2-CPU, 1 GB Postgres, measured
+        // 29 Nov 2026), so the update runs in batches that each stay well inside the command timeout.
+        var written = 0;
+        foreach (var batch in changed.Chunk(EmbeddingBatch))
+        {
+            await ExecAsync(conn, "TRUNCATE stage_embeddings", ct);
+            await using (var copy = await conn.BeginBinaryImportAsync("COPY stage_embeddings FROM STDIN (FORMAT BINARY)", ct))
+            {
+                foreach (var (job, hash) in batch)
+                {
+                    await copy.StartRowAsync(ct);
+                    await copy.WriteAsync(job.GoldJobId, NpgsqlDbType.Text, ct);
+                    await copy.WriteAsync(hash, NpgsqlDbType.Text, ct);
+                    await copy.WriteAsync(new Pgvector.Vector(embeddings.Vectors[hash]), "vector", ct);
+                }
+                await copy.CompleteAsync(ct);
+            }
+            written += await ExecAsync(conn, """
+                UPDATE jobs j SET embedding = s.embedding, embedding_hash = s.hash
+                FROM stage_embeddings s WHERE j.gold_job_id = s.gold_job_id
+                """, ct);
+        }
+        return written;
+    }
+
+    private const int EmbeddingBatch = 1000;
 
     private static async Task CopyJobsAsync(NpgsqlConnection conn, IReadOnlyList<GoldJob> jobs, CancellationToken ct)
     {
@@ -153,10 +233,9 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
               last_seen_at = excluded.last_seen_at,
               last_snapshot_date = excluded.last_snapshot_date,
               is_active = true,
-              search_vector = coalesce(excluded.search_vector, jobs.search_vector),
-              -- A changed description must be embedded again (Sprint 3).
-              embedding = CASE WHEN jobs.description IS DISTINCT FROM excluded.description
-                               THEN NULL ELSE jobs.embedding END
+              search_vector = coalesce(excluded.search_vector, jobs.search_vector)
+              -- The vector is replaced in WriteEmbeddingsAsync when its text hash changes; until then the
+              -- previous one stays (closer than none).
             RETURNING (xmax = 0) AS inserted
             """;
         int inserted = 0, updated = 0;

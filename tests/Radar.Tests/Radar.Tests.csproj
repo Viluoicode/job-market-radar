@@ -14,6 +14,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- skill_dictionary.json: the pipeline's SKILLS as Gold skill_dictionary publishes them, written from its
+         glue/jobs/silver_to_gold.py (skill_pattern). Regenerate it when the pipeline's dictionary changes. -->
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Radar.Api\Radar.Api.csproj" />
     <ProjectReference Include="..\..\src\Radar.Loader\Radar.Loader.csproj" />
     <ProjectReference Include="..\..\src\Radar.Infrastructure\Radar.Infrastructure.csproj" />

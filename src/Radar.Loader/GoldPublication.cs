@@ -7,7 +7,8 @@ namespace Radar.Loader;
 public sealed record GoldPublication(string RunId, DateOnly SnapshotDate, DateTimeOffset IngestedAt,
     IReadOnlyDictionary<string, string> SnapshotIds)
 {
-    public static readonly string[] RequiredTables = ["fact_job_posting", "job_detail", "skill_demand", "demand_by_role"];
+    public static readonly string[] RequiredTables =
+        ["fact_job_posting", "job_detail", "skill_demand", "demand_by_role", "skill_dictionary"];
 
     public string Version(string table) => SnapshotIds[table];
 
@@ -43,7 +44,7 @@ public sealed record GoldPublication(string RunId, DateOnly SnapshotDate, DateTi
         {
             if (!ids.TryGetValue(table, out var id))
                 throw new GoldUnavailableException($"The publication does not name a version of {table} " +
-                                                   "(pipeline older than job_detail/skill_demand?).");
+                                                   "(pipeline older than skill_dictionary?).");
             if (!Regex.IsMatch(id, "^[0-9]{1,20}$"))
                 throw new GoldUnavailableException($"Invalid snapshot id for {table}.");
         }

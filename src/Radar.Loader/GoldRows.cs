@@ -58,9 +58,18 @@ public sealed record GoldRoleDemand(DateOnly SnapshotDate, string Role, int JobC
     public static GoldRoleDemand From(Row r) => new(r.Date("snapshot_date"), r.Required("role"), r.Int("job_count"));
 }
 
+/// <summary>Gold <c>skill_dictionary</c>: a canonical skill and the regex the pipeline matched it with.</summary>
+public sealed record GoldSkill(string Skill, string Category, string Pattern)
+{
+    public static GoldSkill From(Row r) => new(r.Required("skill"), r.Text("category") ?? "other", r.Required("pattern"));
+
+    public SkillDefinition ToDefinition() => new(Skill, Category, Pattern);
+}
+
 /// <summary>Everything one load writes, read from one publication.</summary>
 public sealed record GoldSnapshot(GoldPublication Publication, IReadOnlyList<GoldJob> Jobs,
-    IReadOnlyList<GoldSkillDemand> SkillDemand, IReadOnlyList<GoldRoleDemand> RoleDemand)
+    IReadOnlyList<GoldSkillDemand> SkillDemand, IReadOnlyList<GoldRoleDemand> RoleDemand,
+    IReadOnlyList<GoldSkill> Dictionary)
 {
     /// <summary>Order-independent hash of every value, to compare two ways of reading the same Gold.</summary>
     public string Fingerprint()
@@ -71,6 +80,7 @@ public sealed record GoldSnapshot(GoldPublication Publication, IReadOnlyList<Gol
             _ => row.ToString()!,
         };
         var lines = Jobs.Select(Line).Concat(SkillDemand.Select(Line)).Concat(RoleDemand.Select(Line))
+            .Concat(Dictionary.Select(Line))
             .Order(StringComparer.Ordinal);
         var bytes = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", lines));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
