@@ -36,8 +36,12 @@ public class Job
     public DateOnly LastSnapshotDate { get; set; }
     /// <summary>True while the posting is in the most recently loaded snapshot.</summary>
     public bool IsActive { get; set; }
-    /// <summary>Filled in Sprint 3 (Bedrock Titan v2, 1024 dimensions).</summary>
+    /// <summary>Cohere Embed Multilingual v3 (Bedrock, 1024 dimensions) of the posting's embedding text,
+    /// computed by the export step; null until the first export that embeds it.</summary>
     public Vector? Embedding { get; set; }
+    /// <summary>Hash of the text <see cref="Embedding"/> was computed from: a new vector is written only when
+    /// it differs.</summary>
+    public string? EmbeddingHash { get; set; }
 
     public List<JobSkill> Skills { get; set; } = [];
 }
@@ -58,6 +62,8 @@ public class Skill
     /// <summary>Canonical name from the pipeline dictionary, e.g. "Python", ".NET".</summary>
     public required string Name { get; set; }
     public required string Category { get; set; }
+    /// <summary>The pipeline's regex for the skill (Gold <c>skill_dictionary</c>); used to find skills in a CV.</summary>
+    public string? Pattern { get; set; }
 }
 
 public class JobSkill

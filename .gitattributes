@@ -1,0 +1,4 @@
+# Terraform files keep LF on Windows too: a heredoc (the CloudFront function) is part of the deployed resource, and CRLF
+# would show up as a change in every plan.
+*.tf text eol=lf
+*.hcl text eol=lf

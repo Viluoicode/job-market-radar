@@ -1,7 +1,9 @@
-# Three functions, all .NET 10 on arm64. Terraform creates them with placeholder code; the code itself is
+# Four functions, all .NET 10 on arm64. Terraform creates them with placeholder code; the code itself is
 # deployed by scripts/deploy.ps1 or CI (update-function-code), so Terraform ignores later code changes.
 #   api    - the public API behind CloudFront; in the VPC; signs in to Postgres with an IAM token
-#   export - reads the pipeline's Gold (marker + Athena) and writes one snapshot file to S3; outside the VPC
+#   cv     - the CV upload: reads the PDF, embeds it with Bedrock, invokes api for the match; outside the VPC (ADR 004)
+#   export - reads the pipeline's Gold (marker + Athena), embeds new postings with Bedrock, writes the snapshot
+#            and embeddings files to S3; outside the VPC
 #   load   - started by that file; writes Postgres; in the VPC
 
 data "archive_file" "placeholder" {
@@ -23,8 +25,21 @@ locals {
       description = "Radar public API (ASP.NET Core minimal API)"
       environment = {
         ASPNETCORE_ENVIRONMENT   = "Production"
+        Radar__Mode              = "api"
         Database__IamAuth        = "true"
         ConnectionStrings__Radar = "Host=${local.db_host};Port=5432;Database=radar;Username=radar_api;SSL Mode=Require"
+      }
+    }
+    cv = {
+      handler     = "Radar.Api" # the same package as api, in another mode
+      memory      = 1024
+      timeout     = 30
+      in_vpc      = false
+      description = "CV matching: PDF to text to embedding, then the match through the api function"
+      environment = {
+        ASPNETCORE_ENVIRONMENT = "Production"
+        Radar__Mode            = "cv"
+        Cv__ApiFunction        = "${var.project}-api" # a name, not a reference: both are in this map
       }
     }
     export = {
@@ -41,12 +56,13 @@ locals {
         Gold__Workgroup     = var.pipeline_athena_workgroup
         Gold__Region        = var.region
         Snapshots__Bucket   = local.buckets.snapshots
+        Embeddings__Enabled = "true"
       }
     }
     load = {
       handler     = "Radar.Loader"
       memory      = 1536 # first load used 850 of 1024 MB (28 Nov 2026)
-      timeout     = 300
+      timeout     = 600  # the first vectors go into the HNSW index: 95 s for 9,047 on 2 CPUs, slower on t4g.micro
       in_vpc      = true
       description = "Load a Gold snapshot file into Postgres"
       environment = {
@@ -113,10 +129,15 @@ resource "aws_lambda_function" "this" {
   }
 }
 
-# ---- API: a function URL that only CloudFront can call (IAM auth + origin access control).
+# ---- API and CV: function URLs that only CloudFront can call (IAM auth + origin access control).
 
 resource "aws_lambda_function_url" "api" {
   function_name      = aws_lambda_function.this["api"].function_name
+  authorization_type = "AWS_IAM"
+}
+
+resource "aws_lambda_function_url" "cv" {
+  function_name      = aws_lambda_function.this["cv"].function_name
   authorization_type = "AWS_IAM"
 }
 
@@ -133,6 +154,23 @@ resource "aws_lambda_permission" "api_from_cloudfront" {
   statement_id  = "CloudFrontInvokeFunction"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.this["api"].function_name
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = aws_cloudfront_distribution.site.arn
+}
+
+resource "aws_lambda_permission" "cv_url_from_cloudfront" {
+  statement_id           = "CloudFrontInvokeFunctionUrl"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.this["cv"].function_name
+  principal              = "cloudfront.amazonaws.com"
+  source_arn             = aws_cloudfront_distribution.site.arn
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "cv_from_cloudfront" {
+  statement_id  = "CloudFrontInvokeFunction"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.this["cv"].function_name
   principal     = "cloudfront.amazonaws.com"
   source_arn    = aws_cloudfront_distribution.site.arn
 }

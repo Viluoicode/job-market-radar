@@ -1,0 +1,417 @@
+[
+ {
+  "skill": "Python",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:python)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Java",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:java)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "JavaScript",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:javascript|ecmascript)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "TypeScript",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:typescript)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Go",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:golang|go(?= ?(?:,|/| and | or ) ?(?:python|java|rust|c\\+\\+|kotlin|typescript|scala|ruby))|(?<=, )go(?=,| and | or |\\))|(?<=\\()go(?=\\)))(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Rust",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:rust)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "C++",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:c\\+\\+|cpp)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "C#",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:c#|c sharp)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Kotlin",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:kotlin)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Swift",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:swift(?=ui| ?(?:,|/|and)| programming| development)|swiftui)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Scala",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:scala)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Ruby",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:ruby)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "PHP",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:php)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "SQL",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:sql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Bash",
+  "category": "language",
+  "pattern": "(?<![a-z0-9+#])(?:bash|shell scripting)(?![a-z0-9+#])"
+ },
+ {
+  "skill": ".NET",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:\\.net(?: core)?|asp\\.net|dotnet)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Node.js",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:node\\.?js)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "React",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:react\\.?js|react native|react(?= ?(?:,|/| and | or |\\)))|(?<=, )react|react(?= (?:hooks|redux|components?|query)))(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Angular",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:angular(?:js)?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Vue",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:vue(?:\\.?js)?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Next.js",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:next\\.?js)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Django",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:django)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Flask",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:flask)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "FastAPI",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:fastapi)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Spring",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:spring boot|spring (?:framework|mvc|cloud|data|security))(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Rails",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:ruby on rails)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "GraphQL",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:graphql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "gRPC",
+  "category": "framework",
+  "pattern": "(?<![a-z0-9+#])(?:grpc)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "AWS",
+  "category": "cloud",
+  "pattern": "(?<![a-z0-9+#])(?:aws|amazon web services)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "GCP",
+  "category": "cloud",
+  "pattern": "(?<![a-z0-9+#])(?:gcp|google cloud(?: platform)?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Azure",
+  "category": "cloud",
+  "pattern": "(?<![a-z0-9+#])(?:azure)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Docker",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:docker)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Kubernetes",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:kubernetes|k8s|eks|gke|aks)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Terraform",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:terraform)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Ansible",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:ansible)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Helm",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:helm charts?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "CI/CD",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:ci/cd|ci ?/ ?cd|continuous integration)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "GitHub Actions",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:github actions)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Jenkins",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:jenkins)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Linux",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:linux)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Prometheus",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:prometheus)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Grafana",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:grafana)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Datadog",
+  "category": "devops",
+  "pattern": "(?<![a-z0-9+#])(?:datadog)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "PostgreSQL",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:postgres(?:ql)?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "MySQL",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:mysql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "SQL Server",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:sql server|mssql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Oracle",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:oracle(?= ?(?:db|database|sql|pl/sql))|pl/sql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "MongoDB",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:mongo(?:db)?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Redis",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:redis)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Cassandra",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:cassandra)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "DynamoDB",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:dynamodb)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Elasticsearch",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:elasticsearch|elastic search|opensearch)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "NoSQL",
+  "category": "database",
+  "pattern": "(?<![a-z0-9+#])(?:nosql)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Spark",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:apache spark|pyspark|spark (?:sql|streaming|jobs?|clusters?)|spark(?= ?(?:,|/| and | or |\\)))|(?<=, )spark)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Kafka",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:kafka)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Airflow",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:airflow)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "dbt",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:dbt)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Snowflake",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:snowflake)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "BigQuery",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:bigquery)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Redshift",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:redshift)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Databricks",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:databricks)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Hadoop",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:hadoop|hdfs|hive)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Flink",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:flink)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Iceberg",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:apache iceberg|iceberg tables?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "ETL",
+  "category": "data",
+  "pattern": "(?<![a-z0-9+#])(?:etl|elt)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Tableau",
+  "category": "analytics",
+  "pattern": "(?<![a-z0-9+#])(?:tableau)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Power BI",
+  "category": "analytics",
+  "pattern": "(?<![a-z0-9+#])(?:power ?bi)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Looker",
+  "category": "analytics",
+  "pattern": "(?<![a-z0-9+#])(?:looker)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Excel",
+  "category": "analytics",
+  "pattern": "(?<![a-z0-9+#])(?:(?:microsoft|ms) excel|excel(?= ?(?:,|/|and) ?(?:sql|python|tableau|power ?bi)))(?![a-z0-9+#])"
+ },
+ {
+  "skill": "pandas",
+  "category": "analytics",
+  "pattern": "(?<![a-z0-9+#])(?:pandas)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "PyTorch",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:pytorch)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "TensorFlow",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:tensorflow|keras)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "scikit-learn",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:scikit-learn|sklearn)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "LLM",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:llms?|large language models?)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "RAG",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:rag|retrieval[- ]augmented generation)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "NLP",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:nlp|natural language processing)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Computer Vision",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:computer vision)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "MLOps",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:mlops)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Hugging Face",
+  "category": "ml",
+  "pattern": "(?<![a-z0-9+#])(?:hugging ?face)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Microservices",
+  "category": "practice",
+  "pattern": "(?<![a-z0-9+#])(?:micro-?services)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "REST API",
+  "category": "practice",
+  "pattern": "(?<![a-z0-9+#])(?:rest(?:ful)? apis?|rest services)(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Git",
+  "category": "practice",
+  "pattern": "(?<![a-z0-9+#])(?:git(?!hub|lab))(?![a-z0-9+#])"
+ },
+ {
+  "skill": "Agile",
+  "category": "practice",
+  "pattern": "(?<![a-z0-9+#])(?:agile|scrum)(?![a-z0-9+#])"
+ }
+]

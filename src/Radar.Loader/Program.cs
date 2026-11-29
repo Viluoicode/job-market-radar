@@ -18,6 +18,7 @@ using Radar.Loader;
 //   dotnet run --project src/Radar.Loader -- --export-to file.gz   read Gold, write a snapshot file
 //   dotnet run --project src/Radar.Loader -- --load-from file.gz   load a snapshot file
 // On AWS Lambda, RADAR_HANDLER=export or load selects the function (see ADR 002).
+// Embeddings__Enabled=true also embeds new postings with Bedrock (needs AWS credentials allowed to invoke it).
 var force = args.Contains("--force");
 var dryRun = args.Contains("--dry-run");
 var exportTo = ArgumentAfter("--export-to");
@@ -32,6 +33,13 @@ builder.Services.AddSingleton<IGoldSource, AwsGoldSource>();
 builder.Services.AddDbContext<RadarDbContext>(o => Database.Configure(o, connection));
 builder.Services.AddScoped<PostgresLoader>();
 builder.Services.AddSingleton<LoaderJobs>();
+// Embeddings (Bedrock) on the export function, or locally with Embeddings__Enabled=true.
+if (builder.Configuration.GetValue("Embeddings:Enabled", false))
+{
+    builder.Services.AddSingleton<IEmbeddingClient>(_ => new BedrockEmbeddingClient(gold.Region));
+    builder.Services.AddSingleton(sp => new JobEmbedder(sp.GetRequiredService<IEmbeddingClient>(),
+        sp.GetRequiredService<ILogger<JobEmbedder>>()));
+}
 using var host = builder.Build();
 
 var log = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Radar.Loader");
@@ -63,7 +71,8 @@ if (handler is not null && Environment.GetEnvironmentVariable("AWS_LAMBDA_RUNTIM
                         // Event keys are URL-encoded ("run_id%3D...").
                         var key = WebUtility.UrlDecode(record.S3.Object.Key);
                         var snapshot = await store.GetAsync(key, ct);
-                        results.Add(await jobs.LoadAsync(snapshot, force: false, ct));
+                        var embeddings = await store.GetEmbeddingsAsync(SnapshotStore.RunIdOf(key), ct);
+                        results.Add(await jobs.LoadAsync(snapshot, embeddings, force: false, ct));
                     }
                     return results.ToArray();
                 }, serializer).Build().RunAsync();
@@ -81,7 +90,7 @@ try
     if (loadFrom is not null)
     {
         await using var file = File.OpenRead(loadFrom);
-        await jobs.LoadAsync(await GoldSnapshotFile.ReadAsync(file, cancel.Token), force, cancel.Token);
+        await jobs.LoadAsync(await GoldSnapshotFile.ReadAsync(file, cancel.Token), null, force, cancel.Token);
     }
     else if (exportTo is not null)
     {

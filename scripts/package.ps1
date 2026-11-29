@@ -1,5 +1,5 @@
-# Build what gets deployed: two Lambda zips (the API, and the Loader used by both the export and load
-# functions) and the static site. Output in artifacts/ (not committed).
+# Build what gets deployed: two Lambda zips (the API, used by the api and cv functions, and the Loader, used by
+# export and load) and the static site. Output in artifacts/ (not committed).
 #   ./scripts/package.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent

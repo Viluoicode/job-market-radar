@@ -8,9 +8,9 @@ loads them into Postgres and serves trends, published salaries and job search th
 The data is a sample of large international employers that post through public job-board APIs, many
 of them with remote roles. It is not the whole labour market and not specific to Vietnam.
 
-**Live: <https://d180f3m2fqs90s.cloudfront.net>** (skill trends, published pay by level, open roles).
+**Live: <https://d180f3m2fqs90s.cloudfront.net>** (skill trends, published pay by level, open roles, CV matching).
 
-> Status: Sprint 2 of 4 (public site on AWS, data refreshed every night). See [PLAN.md](PLAN.md).
+> Status: Sprint 3 of 4 (CV matching). See [PLAN.md](PLAN.md).
 
 ## System overview
 
@@ -27,7 +27,8 @@ pipeline publishes on S3: the Gold tables and the completion marker that pins on
       ▼
  Bronze ─► Silver ─► Gold (Iceberg on S3)
                      fact_job_posting, job_detail,
-                     skill_demand, demand_by_role
+                     skill_demand, demand_by_role,
+                     skill_dictionary
       │
       ▼
  state/pipeline/latest.json  ─────────────────►  Radar.Loader
@@ -40,7 +41,7 @@ pipeline publishes on S3: the Gold tables and the completion marker that pins on
                                                   jobs, skills,          /api/trends    (Blazor)
                                                   job_skills,            /api/trends/salary
                                                   trend_snapshots,       /api/jobs
-                                                  role_demands
+                                                  role_demands           /api/cv/match
 ```
 
 | | Pipeline | Radar (this repo) |
@@ -52,18 +53,18 @@ pipeline publishes on S3: the Gold tables and the completion marker that pins on
 Why the Loader goes through the marker and Athena instead of reading Parquet files:
 [ADR 001](docs/adr/001-read-gold-through-athena.md).
 
-**Example: a CV upload (planned, Sprint 3).** The request never reaches the pipeline; the postings
-it needs are already in Postgres.
+**Example: a CV upload.** The request never reaches the pipeline; the postings it needs are already in
+Postgres.
 
-1. After each load, an embedding step stores a Bedrock vector of every active posting's
-   description in `jobs.embedding` (HNSW index). The Loader clears the vector when a description
-   changes, so only changed postings are embedded again.
-2. `POST /api/cv/match` extracts the PDF's text and embeds it with the same model. The file itself
-   is not stored.
-3. It ranks active postings by vector similarity combined with full-text search (`search_vector`).
-4. It compares the CV's skills with each posting's `job_skills`. Both use the pipeline's skill
-   dictionary, so "missing Kubernetes" means the same thing on both sides.
-5. It returns the best postings with their original `apply_url` and the skills most often missing.
+1. Each night the export step embeds new postings (title, company, skills, start of the description)
+   with Cohere Embed Multilingual v3 on Bedrock; the load step stores the vectors in `jobs.embedding`
+   (HNSW index). A posting is embedded again only when that text changes.
+2. `POST /api/cv/match` reads the PDF's text in memory and embeds it with the same model.
+3. It ranks active postings by vector similarity merged with full-text search for the CV's skills
+   ([ADR 003](docs/adr/003-hybrid-search.md)).
+4. It compares the CV's skills with each posting's `job_skills`. Both are found with the regexes of the
+   pipeline's `skill_dictionary`, so "missing Kubernetes" means the same thing on both sides.
+5. It returns the ten best postings with their original `apply_url` and the skills most often missing.
 
 ### What the Loader guarantees
 
@@ -82,16 +83,19 @@ it needs are already in Postgres.
 
 ```
 browser ─► CloudFront ─┬─ /*            S3: the Blazor site (private bucket)
+                       ├─ /api/cv/*     Lambda "cv": PDF ─► Bedrock ─► invokes "api" for the match
                        └─ /api/*, /health  Lambda "api" (function URL, signed by CloudFront only)
                                               │ IAM token, SELECT only
 schedule 02:30 ─► Lambda "export" ─► S3 snapshot ─► Lambda "load" ─► RDS PostgreSQL 16 (private)
-                  (Athena, reader role)              (in the VPC)
+                  (Athena, reader role, Bedrock)     (in the VPC)
 ```
 
 - One address for site and API, so no CORS. The database has no public address and the VPC has no NAT;
   the Loader runs as two functions so that only the one inside the VPC talks to Postgres
   ([ADR 002](docs/adr/002-lambda-and-private-rds.md)).
-- About $15 a month, almost all of it the database.
+- CVs are handled by a function outside the VPC with no database access, which invokes the API function for the
+  match ([ADR 004](docs/adr/004-cv-function-outside-the-vpc.md)).
+- About $15 a month, almost all of it the database ([cost](docs/cost.md)).
 - Infrastructure: `infra/terraform` (applied by hand). Code: `scripts/package.ps1` then `scripts/deploy.ps1`,
   or the `deploy` job in CI on every push to `main` (GitHub OIDC, no stored keys).
 
@@ -135,11 +139,25 @@ Measured load and API timings: [docs/benchmark.md](docs/benchmark.md).
 | `GET /api/trends?role=data-engineer&weeks=8&top=20` | Top skills of the latest day with job count, company count, share, and the weekly average share; postings per week |
 | `GET /api/trends/salary?role=backend&currency=USD` | Published annual pay by title level (p25, median, p75 of range midpoints) plus how many postings it covers |
 | `GET /api/jobs?q=kafka&role=data&remote=true&level=Senior&skill=spark&page=1` | Active postings ranked by full-text search (title, then company, then description) |
+| `POST /api/cv/match?remote=true` | Body: a PDF (at most 2 MB, 10 pages). Ten closest postings with matched and missing skills, and the skills most often missing |
 | `GET /api/roles` | Role families in the loaded data |
 | `GET /health` | Status, latest loaded run and active job count |
 
 `role` accepts the name, its slug or an unambiguous prefix; an unknown role returns 400 with the
 list of known ones.
+
+## CV matching and privacy
+
+- The PDF is read in memory. Its text, with whatever personal details it contains, is sent to Amazon Bedrock
+  (ap-southeast-1) for an embedding and to the API function for the match. Neither the file nor the text is
+  stored or logged; the result list stays in memory for up to 30 minutes.
+- Only text PDFs are read: a scanned CV (an image) is refused with a message.
+- Skills are the 83 of the pipeline's dictionary; one written another way is not found. A high place means the
+  posting is close to the CV, not that the employer will agree.
+- Ten uploads a minute per instance. There is no shared daily cap yet (Sprint 4).
+
+To try it locally, the API needs AWS credentials that may call `bedrock:InvokeModel`, and a database loaded with
+`Embeddings__Enabled=true`.
 
 ## Data and its limits
 
@@ -158,20 +176,21 @@ Levels with fewer than 5 salaried postings show a count but no percentiles.
 dotnet test
 ```
 
-Unit tests cover marker validation, pinned SQL, row mapping, level rules and the snapshot file (a changed
-file is refused). Integration tests start `pgvector/pgvector:0.8.0-pg16` with Testcontainers and check
-idempotent loads, deactivation, embedding reset, the read-only API role and every API endpoint; they are
-skipped when Docker is not running and always run in CI. CI also checks the Terraform with `validate` and
+Unit tests cover marker validation, pinned SQL, row mapping, level rules, the snapshot and embeddings files (a
+changed snapshot is refused), PDF reading, and the pipeline's skill cases run through the .NET matcher.
+Integration tests start `pgvector/pgvector:0.8.0-pg16` with Testcontainers and check idempotent loads,
+deactivation, vectors written once, the read-only API role and every API endpoint including the CV match (with a
+stand-in for Bedrock); they are skipped when Docker is not running and always run in CI. CI also checks the Terraform with `validate` and
 Checkov.
 
 ## Layout
 
 ```
 src/Radar.Domain          entities and the title-level rule
-src/Radar.Infrastructure  EF Core model (Postgres, pgvector, full-text), migrations, IAM database login
+src/Radar.Infrastructure  EF Core model (Postgres, pgvector, full-text), migrations, IAM login, Bedrock client
 src/Radar.Loader          Gold -> snapshot file -> Postgres; command line and the export/load Lambdas
-src/Radar.Api             minimal API (Lambda or Kestrel), Redis/memory cache, OpenAPI + Scalar
-src/Radar.Web             Blazor WebAssembly site: skill trends, pay by level, open roles
+src/Radar.Api             minimal API and CV upload (Lambda or Kestrel), Redis/memory cache, OpenAPI + Scalar
+src/Radar.Web             Blazor WebAssembly site: skill trends, pay by level, open roles, CV matching
 tests/Radar.Tests         xUnit, Testcontainers, WebApplicationFactory
 infra/terraform           AWS: VPC, RDS, Lambda, S3, CloudFront, schedule, deploy role
 infra/docker-compose.yml  local Postgres and Redis

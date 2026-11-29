@@ -43,32 +43,49 @@ public class LoaderTests(PostgresFixture postgres)
         Assert.Equal(await db.TrendSnapshots.CountAsync(), First().SkillDemand.Count);
     }
 
+    /// <summary>What the export step would produce: a vector for every posting's embedding text.</summary>
+    private static EmbeddingSet Embed(GoldSnapshot snapshot) => new("fake", snapshot.Jobs.Select(EmbeddingText.For)
+        .DistinctBy(EmbeddingText.Hash).ToDictionary(EmbeddingText.Hash, FakeEmbeddingClient.Vector));
+
+    private static async Task<LoadResult> Load(string connection, GoldSnapshot snapshot, EmbeddingSet embeddings)
+    {
+        await using var db = new RadarDbContext(Database.Options(connection));
+        return await new PostgresLoader(db, NullLogger<PostgresLoader>.Instance).LoadAsync(snapshot, embeddings, false, default);
+    }
+
     [DockerFact]
-    public async Task The_next_day_updates_deactivates_and_resets_changed_embeddings()
+    public async Task The_next_day_updates_deactivates_and_embeds_only_changed_text()
     {
         var connection = await postgres.NewDatabaseAsync();
-        await Load(connection, First());
+        var first = await Load(connection, First(), Embed(First()));
+        Assert.Equal(3, first.Embeddings);
+        string? hashOfA;
         await using (var db = new RadarDbContext(Database.Options(connection)))
-            await db.Database.ExecuteSqlRawAsync(
-                $"UPDATE jobs SET embedding = array_fill(0.1, ARRAY[{RadarDbContext.EmbeddingDimensions}])::vector");
+            hashOfA = await db.Jobs.Where(j => j.GoldJobId == "a").Select(j => j.EmbeddingHash).SingleAsync();
 
         var next = Gold.Snapshot("run-2", Day2,
             Gold.Job("a", "Senior Data Engineer", "Data Engineer", ["Python", "SQL", "Spark"], salaryMin: 150000,
                      salaryMax: 190000, seen: Day2),
             Gold.Job("b", "Data Engineer", "Data Engineer", ["Python", "Airflow", "dbt"], "edited text", seen: Day2),
             Gold.Job("d", "ML Engineer", "ML / AI Engineer", ["Python", "PyTorch"], seen: Day2));
-        var result = await Load(connection, next);
+        var result = await Load(connection, next, Embed(next));
         // "a" was only seen again: not an update. "b" changed its text and skills.
         Assert.Equal((1, 1, 1, 1), (result.Inserted, result.Updated, result.Unchanged, result.Deactivated));
+        Assert.Equal(2, result.Embeddings);                             // "b" (new text) and "d" (new posting)
+        var same = await Load(connection, next, Embed(next));
+        Assert.Equal((true, 0), (same.Skipped, same.Embeddings));       // loaded, and every vector is there
 
         await using var check = new RadarDbContext(Database.Options(connection));
         var jobs = await check.Jobs.Include(j => j.Skills).ThenInclude(s => s.Skill).ToDictionaryAsync(j => j.GoldJobId);
         Assert.False(jobs["c"].IsActive);                               // gone from the board: kept, inactive
         Assert.Equal(Day2, jobs["a"].LastSnapshotDate);                 // seen again today
         Assert.Equal(Day2, DateOnly.FromDateTime(jobs["a"].LastSeenAt.UtcDateTime));
-        Assert.NotNull(jobs["a"].Embedding);                            // same text: embedding kept
-        Assert.Null(jobs["b"].Embedding);                               // new text: embed again
+        Assert.Equal(hashOfA, jobs["a"].EmbeddingHash);                 // same text: vector kept
+        Assert.Equal(EmbeddingText.Hash(EmbeddingText.For(next.Jobs[1])), jobs["b"].EmbeddingHash);
+        Assert.Equal(FakeEmbeddingClient.Vector(EmbeddingText.For(next.Jobs[1])), jobs["b"].Embedding!.ToArray());
         Assert.Equal(["Airflow", "Python", "dbt"], jobs["b"].Skills.Select(s => s.Skill.Name).Order(StringComparer.Ordinal));
+        // The dictionary's regexes are stored with the skills, for matching CVs.
+        Assert.Equal(83, await check.Skills.CountAsync(s => s.Pattern != null));
         Assert.Equal(2, await check.TrendSnapshots.Select(t => t.SnapshotDate).Distinct().CountAsync());
 
         // The search vector follows the text: the new words of "b" are found, the new posting "d" too.
@@ -78,6 +95,25 @@ public class LoaderTests(PostgresFixture postgres)
             ORDER BY 1
             """).ToListAsync();
         Assert.Equal(["b", "d"], found);
+    }
+
+    [DockerFact]
+    public async Task Vectors_missing_from_the_first_export_of_a_run_are_completed_by_the_next()
+    {
+        var connection = await postgres.NewDatabaseAsync();
+        var all = Embed(First());
+        var partial = new EmbeddingSet(all.Model, all.Vectors.Take(1).ToDictionary());
+        Assert.Equal(1, (await Load(connection, First(), partial)).Embeddings);
+
+        var second = await Load(connection, First(), all);              // same run, already loaded
+        Assert.Equal((true, 2), (second.Skipped, second.Embeddings));
+        await using var db = new RadarDbContext(Database.Options(connection));
+        Assert.Equal(3, await db.Jobs.CountAsync(j => j.Embedding != null));
+
+        // A run that is no longer the latest writes nothing.
+        await Load(connection, Gold.Snapshot("run-2", Day2, Gold.Job("a", "Data Engineer", "Data Engineer", ["SQL"])));
+        var old = await Load(connection, First(), all);
+        Assert.Equal((true, 0), (old.Skipped, old.Embeddings));
     }
 
     [DockerFact]

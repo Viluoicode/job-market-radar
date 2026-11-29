@@ -1,0 +1,215 @@
+@page "/cv"
+@implements IDisposable
+@inject RadarApi Api
+
+<PageTitle>Match my CV · Job Market Radar</PageTitle>
+
+<h1 class="bulletin bulletin-wide">Open roles that fit your CV, and the skills they ask for that it leaves out.</h1>
+
+<div class="upload">
+    <div class="dropzone" aria-busy="@_busy">
+        <InputFile id="cv" accept="application/pdf,.pdf" disabled="@_busy" OnChange="ChooseAsync" aria-describedby="cv-limits" />
+        <label for="cv">
+            <span class="pick">@(_busy ? "Matching your CV" : _fileName is null ? "Choose a PDF, or drop it here" : "Choose another PDF, or drop it here")</span>
+            <span id="cv-limits" class="limits">PDF with selectable text, up to 2 MB and 10 pages</span>
+            @if (_fileName is not null)
+            {
+                <span class="file">@_fileName</span>
+            }
+        </label>
+    </div>
+
+    <label class="check">
+        <input type="checkbox" checked="@_remote" disabled="@_busy" @onchange="RemoteChangedAsync" />
+        Remote roles only
+    </label>
+
+    <p class="privacy">
+        Your CV is read in memory and its text, with whatever personal details it contains, is sent to Amazon Bedrock in
+        Singapore to compare its meaning with the postings. The file and its text are not stored. The result list is
+        kept in memory for up to 30 minutes, so the same file is not processed twice.
+    </p>
+</div>
+
+<div aria-live="polite">
+    @if (_busy)
+    {
+        <p class="result-count">@(_reading ? "Reading the file" : "Comparing it with the open postings. The first comparison after a quiet period takes longer.")</p>
+    }
+    else if (_error is not null)
+    {
+        <p class="state"><strong>@_error</strong></p>
+    }
+    else if (_match is not null && _match.Jobs.Count == 0)
+    {
+        <p class="state"><strong>No open posting matched.</strong> @(_remote ? "Try again without the remote filter." : "Try a CV with more detail about your work.")</p>
+    }
+</div>
+
+@if (!_busy && _match is { Jobs.Count: > 0 } m)
+{
+    <section class="panels" aria-label="What your CV says">
+        <div class="panel">
+            <h2>Asked for, but not in your CV</h2>
+            <p class="lede">Skills named in the @m.Jobs.Count postings below and not found in your CV.</p>
+            @if (m.Missing.Count == 0)
+            {
+                <p class="state">Nothing. Your CV names every listed skill of these postings.</p>
+            }
+            else
+            {
+                <table class="ranking">
+                    <thead><tr><th>Skill</th><th></th><th class="num">Postings</th></tr></thead>
+                    <tbody>
+                        @foreach (var g in m.Missing)
+                        {
+                            <tr>
+                                <td class="skill">@g.Skill</td>
+                                <td class="barcell"><div class="bar" style="width:@Width(g.Jobs, m.Jobs.Count)"></div></td>
+                                <td class="num">@g.Jobs of @m.Jobs.Count</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        <div class="panel">
+            <h2>Skills found in your CV</h2>
+            <p class="lede">@m.CvSkills.Count of the 83 skills matched in postings. A skill written in another way is not found.</p>
+            @if (m.CvSkills.Count == 0)
+            {
+                <p class="state">None. The postings are ranked by meaning only.</p>
+            }
+            else
+            {
+                <ul class="tags">@foreach (var s in m.CvSkills) { <li>@s</li> }</ul>
+            }
+        </div>
+    </section>
+
+    <h2 class="section">The @m.Jobs.Count closest open postings</h2>
+    <ol class="postings">
+        @foreach (var j in m.Jobs)
+        {
+            <li class="posting">
+                <h3>
+                    @if (j.ApplyUrl is { } url)
+                    {
+                        <a href="@url" target="_blank" rel="noopener noreferrer">@j.Title</a>
+                    }
+                    else { @j.Title }
+                </h3>
+                <div class="where">@string.Join(", ", new[] { j.Company, j.Location }.Where(x => !string.IsNullOrWhiteSpace(x)))@(j.SameTitle > 0 ? $" (and {j.SameTitle} more with this title)" : "")</div>
+                @if (Format.Salary(j.SalaryMin, j.SalaryMax, j.SalaryCurrency, j.SalaryInterval) is { Length: > 0 } pay)
+                {
+                    <div class="pay-line">@pay</div>
+                }
+                @if (j.IsRemote == true || j.Level != "NotStated")
+                {
+                    <ul class="tags">
+                        @if (j.IsRemote == true) { <li class="remote">Remote</li> }
+                        @if (j.Level != "NotStated") { <li>@Format.Level(j.Level)</li> }
+                    </ul>
+                }
+                <dl class="fit">
+                    <dt>In your CV</dt>
+                    <dd>@List(j.MatchedSkills, "none of its listed skills")</dd>
+                    <dt>Not in your CV</dt>
+                    <dd>@List(j.MissingSkills, j.MatchedSkills.Count == 0 ? "it lists no skills" : "nothing")</dd>
+                </dl>
+            </li>
+        }
+    </ol>
+    <p class="footnote">
+        Ranked by two lists merged: postings whose text is closest in meaning to your CV, and postings that name your skills.
+        @if (m.JobsWithVectors < m.ActiveJobs)
+        {
+            <text>The comparison by meaning covers @Format.Count(m.JobsWithVectors) of @Format.Count(m.ActiveJobs) open postings so far.</text>
+        }
+        A high place is a suggestion to read the posting, not a prediction that the employer will agree.
+    </p>
+}
+
+@code {
+    private const int MaxBytes = 2 * 1024 * 1024;
+
+    private byte[]? _pdf;
+    private string? _fileName;
+    private bool _remote;
+    private bool _busy;
+    private bool _reading;
+    private string? _error;
+    private CvMatch? _match;
+    private CancellationTokenSource? _cts;
+
+    private async Task ChooseAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        _fileName = file.Name;
+        _match = null;
+        _pdf = null;
+        _error = null;
+        if (file.Size > MaxBytes)
+        {
+            _error = "The file is larger than 2 MB. Export a smaller PDF.";
+            return;
+        }
+        if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Only PDF files can be read.";
+            return;
+        }
+        _busy = _reading = true;
+        try
+        {
+            using var copy = new MemoryStream();
+            await file.OpenReadStream(MaxBytes).CopyToAsync(copy);
+            _pdf = copy.ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or JSException)
+        {
+            _busy = false;
+            _error = "The file could not be read. Choose it again.";
+            return;
+        }
+        finally
+        {
+            _reading = false;
+        }
+        await MatchAsync();
+    }
+
+    private async Task RemoteChangedAsync(ChangeEventArgs e)
+    {
+        _remote = e.Value is true;
+        if (_pdf is not null) await MatchAsync();
+    }
+
+    private async Task MatchAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _busy = true;
+        _error = null;
+        _match = null;
+        try
+        {
+            (_match, _error) = await Api.MatchCvAsync(_pdf!, _remote ? true : null, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _error = "The matching service did not answer. Try again in a minute.";
+        }
+        _busy = false;
+    }
+
+    private static string Width(int jobs, int total) =>
+        (100.0 * jobs / total).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    private static string List(IReadOnlyList<string> skills, string none) =>
+        skills.Count == 0 ? none : string.Join(", ", skills);
+
+    public void Dispose() => _cts?.Cancel();
+}

@@ -20,6 +20,11 @@
 | Loader chạy 1 process | Athena/STS là API public, RDS nằm trong VPC không NAT | Tách export (ngoài VPC → S3) và load (trong VPC ← S3) |
 | Redis/ElastiCache trên cloud | ~$12/tháng cho một site ít truy cập | Cache trong bộ nhớ từng instance, key theo run đã load |
 | Domain riêng | Chưa mua | Dùng `*.cloudfront.net`; domain + ACM thêm sau |
+| Titan Text Embeddings V2 (S3) | Bedrock không có model này ở ap-southeast-1 | Cohere Embed Multilingual v3, 1024 chiều, hiểu CV tiếng Việt ([ADR 003](docs/adr/003-hybrid-search.md)) |
+| Claude Haiku tách skill từ CV (S3) | Tốn token, chậm, kết quả không ổn định, vẫn phải map về 83 tên | Pipeline publish regex (`skill_dictionary`), Radar chạy đúng regex đó trên CV |
+| API gọi Bedrock trực tiếp (S3) | API nằm trong VPC không NAT; endpoint ~$9–10/tháng | Lambda `cv` ngoài VPC, gọi `api` bằng `lambda:Invoke` ([ADR 004](docs/adr/004-cv-function-outside-the-vpc.md)) |
+| Cache kết quả CV trong Redis 24h (S3) | Không có Redis trên cloud | Bộ nhớ từng instance, 30 phút, key là SHA-256 của file |
+| Embed hết job trong một lần (S3) | Quota 300.000 token/phút, cần ~4,15 triệu token | Export đi theo nhịp, tối đa 7 phút, job kỹ thuật trước, lần sau làm tiếp |
 
 ---
 
@@ -154,20 +159,22 @@ job-market-radar/
 | | **Tổng** | **16h** (P0 = 14h) | |
 
 ### 3.1 Bedrock
-- Request model access: Titan Text Embeddings V2, Claude Haiku (hoặc Nova Lite) ở region `us-east-1`/`ap-southeast-1`
-- Package: `AWSSDK.BedrockRuntime`; dùng `InvokeModel` (embedding) và `Converse` (tách skill)
-- [ ] Unit test gọi thật 1 lần, log token & latency
+- Model: `cohere.embed-multilingual-v3` ở `ap-southeast-1` (cần chấp nhận thoả thuận Marketplace một lần cho tài khoản)
+- Package: `AWSSDK.BedrockRuntime`, `InvokeModel`, 96 văn bản mỗi lần; client ở `src/Radar.Infrastructure/Embeddings.cs`
+- [ ] Gọi thật 1 lần, ghi latency vào `docs/benchmark.md`
 
 ### 3.2 Backfill
-- Batch 50 job/lần, chỉ embed job có `embedding IS NULL` (Loader đã tự đặt NULL khi description đổi)
-- [ ] 100% job active có embedding; ghi chi phí ước tính vào `docs/cost.md`
+- Export embed job có nội dung mới (so hash), load ghi `embedding` + `embedding_hash`; cache vector trên S3
+- [x] Chi phí ước tính trong `docs/cost.md`
+- [ ] 100% job active có embedding trên AWS
 
 ### 3.3 CV endpoint
-- Nhận `multipart/form-data`, giới hạn 2MB, chỉ PDF; trích text bằng `UglyToad.PdfPig`
-- Prompt Haiku trả **JSON** `{ "skills": [], "level": "", "years": 0 }` → validate, retry 1 lần nếu JSON hỏng; skill chuẩn hoá về đúng 83 tên trong bảng `skills`
-- **Không lưu file CV**; chỉ lưu SHA-256 hash + kết quả vào Redis 24h (*CV trùng không gọi AI lần 2*)
+- Nhận thẳng PDF (`application/pdf`), giới hạn 2MB và 10 trang; trích text bằng `PdfPig`
+- Skill: chạy regex của `skill_dictionary` trên text CV (khớp pipeline 1.000/1.000 tin mẫu, 29/11)
+- **Không lưu file CV**; kết quả giữ trong bộ nhớ 30 phút theo SHA-256 (*CV trùng không gọi AI lần 2*)
+- Giới hạn 10 lượt/phút mỗi instance; trần theo ngày dùng chung là việc của Sprint 4
 - Thông báo quyền riêng tư: CV được gửi qua Bedrock để phân tích, không lưu (Nghị định 13/2023)
-- [ ] CV mẫu ở `tests/fixtures/` trả skill hợp lý
+- [x] CV mẫu (tạo trong test, không dùng CV thật) trả skill hợp lý
 
 ### 3.4 Hybrid search
 ```sql
@@ -178,7 +185,8 @@ SELECT id, row_number() OVER (ORDER BY ts_rank(search_vector, websearch_to_tsque
 FROM jobs WHERE is_active AND search_vector @@ websearch_to_tsquery('english', @kw) LIMIT 50;
 ```
 - Gộp bằng **Reciprocal Rank Fusion**: `score = Σ 1/(60 + rank)` (*trộn 2 bảng xếp hạng*)
-- [ ] So sánh 5 CV: vector-only vs hybrid → ghi nhận xét vào `docs/adr/003-hybrid-search.md`
+- [x] So full-text với xếp theo skill trùng cho nhánh từ khoá → giữ full-text (ADR 003)
+- [ ] So sánh 5 CV: vector-only vs hybrid bằng embedding thật → ghi nhận xét vào `docs/adr/003-hybrid-search.md`
 
 ### 3.5 Skill gap
 - Với top 10 job: đếm skill yêu cầu (bảng `job_skills`) mà CV chưa có → "Thiếu Docker (7/10 job), Kafka (4/10)"

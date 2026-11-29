@@ -56,6 +56,26 @@ function reports in CloudWatch and from a laptop in Vietnam through CloudFront.
 Observed once: the first two `/health` requests right after the load (07:05 UTC) waited 15 s each for a TCP
 connection to the database and failed; every request since connected normally. Watched, not yet explained.
 
+## CV matching, local, 29 Nov 2026
+
+Setup: laptop, Postgres 16 with pgvector 0.8.0 in Docker, 9,047 real postings of 26 Nov 2026, Release build. Bedrock
+was replaced by a local stand-in, so model latency is not included and the vectors say nothing about quality.
+
+| Step | Result |
+| --- | --- |
+| .NET skill matcher against Gold, 1,000 postings | 0 disagreements, 1.2 s |
+| Embedding texts | 8,220 distinct, about 4.15 million tokens (four characters a token) |
+| Embeddings file, 9,047 dense vectors | 34 MB |
+| Load writes 9,047 sparse vectors into the HNSW index | 37–43 s |
+| The same with dense vectors, Postgres limited to 2 CPUs and 1 GB | 95 s |
+| Load again, nothing changed | 3–4 s, 0 vectors written |
+| `POST /api/cv/match`, first request after start / warm | 2.5 s / 70–250 ms |
+
+**Changes made from these measurements.** Vectors are written in batches of 1,000 so no single statement nears the
+300 s command timeout, and the load function's timeout goes from 300 to 600 s. The account's quota (300,000 tokens a
+minute) makes the first embedding of all postings at least 14 minutes, longer than one export may run, so the export
+paces its calls and continues on the next run.
+
 ## API, 27 Nov 2026
 
 Setup: the same stack, API in Release on `127.0.0.1`, Redis cache. Each endpoint: Redis flushed,

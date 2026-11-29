@@ -25,14 +25,17 @@ public static class Format
     public static string MoneyShort(decimal value) =>
         value >= 1000 ? "$" + (value / 1000m).ToString("0.#", C) + "K" : "$" + value.ToString("0", C);
 
-    public static string Salary(JobItem job)
+    public static string Salary(JobItem job) =>
+        Salary(job.SalaryMin, job.SalaryMax, job.SalaryCurrency, job.SalaryInterval);
+
+    public static string Salary(decimal? min, decimal? max, string? code, string? interval)
     {
-        if (job.SalaryMin is null && job.SalaryMax is null) return "";
-        var currency = job.SalaryCurrency ?? "";
-        var range = job.SalaryMin == job.SalaryMax || job.SalaryMax is null
-            ? Money(job.SalaryMin ?? job.SalaryMax!.Value, currency)
-            : $"{Money(job.SalaryMin!.Value, currency)}–{Money(job.SalaryMax.Value, currency)}";
-        return job.SalaryInterval switch
+        if (min is null && max is null) return "";
+        var currency = code ?? "";
+        var range = min is null || max is null || min == max
+            ? Money(min ?? max!.Value, currency)
+            : $"{Money(min.Value, currency)}–{Money(max.Value, currency)}";
+        return interval switch
         {
             "year" => range + " a year",
             "month" => range + " a month",

@@ -1,0 +1,70 @@
+# ADR 004: The CV upload runs in its own function, outside the VPC
+
+Status: accepted, 29 Nov 2026
+
+## Context
+
+Matching a CV needs Bedrock (a public AWS API, for the embedding) and Postgres (private, reachable only inside a VPC
+that has no NAT gateway, [ADR 002](002-lambda-and-private-rds.md)). One function cannot reach both without paid
+networking: a Bedrock interface endpoint is about $9–10 a month per zone in ap-southeast-1, and the account was already
+over its $10 monthly budget when this was decided.
+
+A CV is also personal data, and a PDF from a stranger is untrusted input.
+
+## Decision
+
+The API package is deployed twice:
+
+```
+browser ─ POST PDF ─► CloudFront /api/cv/* ─► "cv"  (outside the VPC)
+                                               PDF → text → Bedrock → vector
+                                               │ lambda:InvokeFunction, POST /internal/cv/match {text, vector}
+                                               ▼
+                                             "api" (in the VPC) ─► Postgres (SELECT only) ─► ranking, skill gap
+```
+
+- `cv` (`Radar__Mode=cv`) reads the PDF and calls Bedrock. It registers no database. Its role may invoke one Bedrock
+  model and one function, nothing else.
+- `api` (`Radar__Mode=api`) gains `POST /internal/cv/match`. `cv` calls it with a Lambda invoke that carries an HTTP
+  API event, so the same ASP.NET Core routing, JSON and tests apply.
+- Locally one process does both halves (`Radar__Mode=all`).
+
+**Why the internal endpoint is not public.** The function URL accepts only requests signed by this distribution.
+CloudFront sends only `/api/*` and `/health` to `api`, and only with GET, HEAD and OPTIONS; the endpoint is POST-only.
+The one CloudFront path that accepts POST, `/api/cv/*`, goes to `cv`, which does not have the endpoint. If it were
+reached anyway, it only reads public postings.
+
+**What happens to a CV.** Read in memory, at most 2 MB and 10 pages; the text goes to Bedrock and to `api`. Neither the
+file nor the text is stored or logged. The result (postings and skill names) stays in the instance's memory for up to
+30 minutes under the file's SHA-256, so a repeat needs no second model call.
+
+**Upload format.** The body is the PDF itself, not a multipart form. When CloudFront signs a POST to a function URL,
+the sender must state the body's SHA-256 (`x-amz-content-sha256`); the page computes it.
+
+## Consequences
+
+- No fixed cost. Each CV uses two Lambda slots of the account's ten for a moment.
+- A parser bug triggered by a hostile PDF runs where there is no database and almost no permission.
+- Two cold starts can add up on the first request after a quiet period (measured in `docs/benchmark.md`).
+- **Abuse is slowed, not capped.** Every upload costs a model call (about $0.0003). Each instance answers ten uploads a
+  minute, but Lambda can run several instances and an in-memory limit cannot see the others. A shared daily cap is part
+  of Sprint 4; `cv` is outside the VPC, so a DynamoDB counter would be reachable without new networking.
+
+## Nightly embeddings
+
+The export function (already outside the VPC) embeds postings, because `load` cannot reach Bedrock:
+
+- A posting is embedded again only when its embedding text changes (SHA-256). The newest vectors are kept as a cache in
+  the snapshots bucket, so a normal night embeds only new postings.
+- The quota is 300,000 tokens and 200 requests a minute, and the whole sample is about 4.1 million tokens. Calls are
+  paced at 240,000 tokens a minute and stop after seven minutes; engineering postings go first. The rest follows on
+  the next export, and `load` adds missing vectors to a run it has already loaded.
+- A Bedrock failure is logged as an error and never stops the nightly data refresh.
+
+## Alternatives rejected
+
+- **Bedrock interface endpoint:** simplest code, $9–10 a month for one zone.
+- **NAT gateway:** about $35 a month.
+- **The browser carries the vector** from `cv` to `api`: no function-to-function call, but the public API would accept
+  arbitrary vectors and the page would need two requests.
+- **A public RDS address:** see ADR 002.

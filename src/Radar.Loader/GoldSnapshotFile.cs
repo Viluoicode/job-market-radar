@@ -14,7 +14,7 @@ namespace Radar.Loader;
 /// </summary>
 public static class GoldSnapshotFile
 {
-    public const int Format = 1;
+    public const int Format = 2;   // 2: carries the skill dictionary
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -43,22 +43,64 @@ public static class GoldSnapshotFile
     }
 }
 
-/// <summary>Radar's own bucket of exported snapshots, one object per pipeline run.</summary>
+/// <summary>
+/// Radar's own bucket of exported snapshots, per pipeline run: <c>snapshot.json.gz</c> (whose creation starts the
+/// load function) and <c>embeddings.bin.gz</c> (written first). The newest embeddings file is also kept under
+/// <c>gold/embeddings/</c> as the cache the next export starts from.
+/// </summary>
 public sealed class SnapshotStore(IAmazonS3 s3, string bucket)
 {
     public static string Key(string runId) => $"gold/run_id={runId}/snapshot.json.gz";
+    public static string EmbeddingsKey(string runId) => $"gold/run_id={runId}/embeddings.bin.gz";
+    public static string CacheKey(string model) => $"gold/embeddings/{model}.bin.gz";
 
-    public async Task<bool> ExistsAsync(string runId, CancellationToken ct)
+    /// <summary>The run id in a snapshot key, e.g. from the S3 event that starts the load.</summary>
+    public static string RunIdOf(string snapshotKey) =>
+        snapshotKey.Split('/').FirstOrDefault(p => p.StartsWith("run_id=", StringComparison.Ordinal))?["run_id=".Length..]
+        ?? throw new ArgumentException($"No run id in {snapshotKey}");
+
+    public async Task<bool> ExistsAsync(string runId, CancellationToken ct) => await ExistsKeyAsync(Key(runId), ct);
+
+    private async Task<bool> ExistsKeyAsync(string key, CancellationToken ct)
     {
         try
         {
-            await s3.GetObjectMetadataAsync(bucket, Key(runId), ct);
+            await s3.GetObjectMetadataAsync(bucket, key, ct);
             return true;
         }
         catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound)
         {
             return false;
         }
+    }
+
+    public async Task PutEmbeddingsAsync(string runId, EmbeddingSet set, CancellationToken ct)
+    {
+        using var body = new MemoryStream();
+        await set.WriteAsync(body, ct);
+        foreach (var key in new[] { EmbeddingsKey(runId), CacheKey(set.Model) })
+        {
+            body.Position = 0;
+            await s3.PutObjectAsync(new PutObjectRequest
+            {
+                BucketName = bucket, Key = key, InputStream = body, AutoCloseStream = false,
+                ContentType = "application/octet-stream",
+            }, ct);
+        }
+    }
+
+    public Task<EmbeddingSet?> GetEmbeddingsAsync(string runId, CancellationToken ct) => GetSetAsync(EmbeddingsKey(runId), ct);
+
+    public Task<EmbeddingSet?> GetCacheAsync(string model, CancellationToken ct) => GetSetAsync(CacheKey(model), ct);
+
+    private async Task<EmbeddingSet?> GetSetAsync(string key, CancellationToken ct)
+    {
+        if (!await ExistsKeyAsync(key, ct)) return null;
+        using var response = await s3.GetObjectAsync(bucket, key, ct);
+        using var body = new MemoryStream();
+        await response.ResponseStream.CopyToAsync(body, ct);
+        body.Position = 0;
+        return EmbeddingSet.Read(body);
     }
 
     public async Task<string> PutAsync(GoldSnapshot snapshot, CancellationToken ct)

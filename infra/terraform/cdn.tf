@@ -1,4 +1,5 @@
-# One HTTPS address for everything: the site from S3, /api/* and /health from the API function.
+# One HTTPS address for everything: the site from S3, /api/cv/* from the CV function, other /api/* and /health from
+# the API function.
 # Same origin for both, so the browser needs no CORS.
 
 data "aws_cloudfront_cache_policy" "optimized" {
@@ -50,7 +51,10 @@ resource "aws_cloudfront_function" "spa" {
 }
 
 locals {
-  api_origin_domain = replace(replace(aws_lambda_function_url.api.function_url, "https://", ""), "/", "")
+  function_origins = {
+    api = replace(replace(aws_lambda_function_url.api.function_url, "https://", ""), "/", "")
+    cv  = replace(replace(aws_lambda_function_url.cv.function_url, "https://", ""), "/", "")
+  }
 }
 
 resource "aws_cloudfront_distribution" "site" {
@@ -74,15 +78,18 @@ resource "aws_cloudfront_distribution" "site" {
     origin_access_control_id = aws_cloudfront_origin_access_control.s3.id
   }
 
-  origin {
-    origin_id                = "api"
-    domain_name              = local.api_origin_domain
-    origin_access_control_id = aws_cloudfront_origin_access_control.lambda.id
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "https-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
+  dynamic "origin" {
+    for_each = local.function_origins
+    content {
+      origin_id                = origin.key
+      domain_name              = origin.value
+      origin_access_control_id = aws_cloudfront_origin_access_control.lambda.id
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+      }
     }
   }
 
@@ -98,6 +105,20 @@ resource "aws_cloudfront_distribution" "site" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.spa.arn
     }
+  }
+
+  # First match wins, so the CV path comes before /api/*. It is the only path that accepts POST: the api function's
+  # internal match endpoint is POST-only and therefore out of reach from here.
+  ordered_cache_behavior {
+    path_pattern               = "/api/cv/*"
+    target_origin_id           = "cv"
+    viewer_protocol_policy     = "https-only"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"] # CloudFront's only set with POST
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
   }
 
   dynamic "ordered_cache_behavior" {

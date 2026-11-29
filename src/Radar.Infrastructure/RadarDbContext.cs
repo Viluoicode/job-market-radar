@@ -6,7 +6,7 @@ namespace Radar.Infrastructure;
 
 public class RadarDbContext(DbContextOptions<RadarDbContext> options) : DbContext(options)
 {
-    public const int EmbeddingDimensions = 1024;   // Bedrock Titan Text Embeddings v2
+    public const int EmbeddingDimensions = 1024;   // Cohere Embed Multilingual v3 on Bedrock
     public const string SearchVector = "SearchVector";
 
     /// <summary>Full-text vector of a posting: title weighs most, then company, then description. The Loader
@@ -40,6 +40,7 @@ public class RadarDbContext(DbContextOptions<RadarDbContext> options) : DbContex
             e.Property(j => j.SalaryInterval).HasMaxLength(8);
             e.Property(j => j.Level).HasConversion<string>().HasMaxLength(16);
             e.Property(j => j.Embedding).HasColumnType($"vector({EmbeddingDimensions})");
+            e.Property(j => j.EmbeddingHash).HasMaxLength(32);
             // Full-text search, written by the Loader (see SearchVectorSql).
             e.Property<NpgsqlTsVector>(SearchVector);
             e.HasIndex(SearchVector).HasMethod("GIN");

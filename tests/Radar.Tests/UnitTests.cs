@@ -48,7 +48,8 @@ public class GoldPublicationTests
     private static string Marker(string run = Run, string snapshots = """
         {"fact_job_posting":{"snapshot_id":"5091172160944352352","rows":9150},
          "job_detail":{"snapshot_id":"111","rows":9150},"skill_demand":{"snapshot_id":"222","rows":849},
-         "demand_by_role":{"snapshot_id":"333","rows":15},"role_opportunity":{"snapshot_id":"444","rows":15}}
+         "demand_by_role":{"snapshot_id":"333","rows":15},"role_opportunity":{"snapshot_id":"444","rows":15},
+         "skill_dictionary":{"snapshot_id":"555","rows":83}}
         """) =>
         $$"""{"run_id":"{{run}}","snapshot_date":"2026-11-26","iceberg_snapshots":{{snapshots}}}""";
 
@@ -83,6 +84,17 @@ public class GoldPublicationTests
         Assert.Contains("job_detail", error.Message);
     }
 
+    [Fact]
+    public void A_marker_from_before_the_skill_dictionary_is_rejected_with_a_reason()
+    {
+        var old = Marker(snapshots: """
+            {"fact_job_posting":{"snapshot_id":"1"},"job_detail":{"snapshot_id":"2"},
+             "skill_demand":{"snapshot_id":"3"},"demand_by_role":{"snapshot_id":"4"}}
+            """);
+        var error = Assert.Throws<GoldUnavailableException>(() => GoldPublication.Parse(old, Silver, Manifest));
+        Assert.Contains("skill_dictionary", error.Message);
+    }
+
     [Theory]
     [InlineData("1 OR 1=1")]
     [InlineData("12; DROP TABLE x")]
@@ -91,7 +103,7 @@ public class GoldPublicationTests
     {
         var bad = Marker(snapshots: $$$"""
             {"fact_job_posting":{"snapshot_id":"{{{id}}}"},"job_detail":{"snapshot_id":"1"},
-             "skill_demand":{"snapshot_id":"2"},"demand_by_role":{"snapshot_id":"3"}}
+             "skill_demand":{"snapshot_id":"2"},"demand_by_role":{"snapshot_id":"3"},"skill_dictionary":{"snapshot_id":"4"}}
             """);
         Assert.Throws<GoldUnavailableException>(() => GoldPublication.Parse(bad, Silver, Manifest));
     }
@@ -105,6 +117,7 @@ public class GoldPublicationTests
         Assert.Contains("DATE '2026-11-26'", GoldSql.Jobs(p));
         Assert.Contains("skill_demand FOR VERSION AS OF 222", GoldSql.SkillDemand(p));
         Assert.Contains("demand_by_role FOR VERSION AS OF 333", GoldSql.RoleDemand(p));
+        Assert.Contains("skill_dictionary FOR VERSION AS OF 555", GoldSql.SkillDictionary(p));
     }
 }
 

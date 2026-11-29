@@ -22,6 +22,7 @@ function Assert-Aws([string]$step) {
 }
 
 foreach ($f in @(@{ name = "$FunctionPrefix-api"; zip = "api.zip" },
+                 @{ name = "$FunctionPrefix-cv"; zip = "api.zip" },   # same package, Radar__Mode=cv
                  @{ name = "$FunctionPrefix-export"; zip = "loader.zip" },
                  @{ name = "$FunctionPrefix-load"; zip = "loader.zip" })) {
     aws lambda update-function-code --region $Region --function-name $f.name `

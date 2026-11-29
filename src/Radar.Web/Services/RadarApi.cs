@@ -1,4 +1,6 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -31,6 +33,18 @@ public sealed record JobItem(long Id, string Title, string? Company, string? Loc
 
 public sealed record JobPage(int Page, int PageSize, int Total, IReadOnlyList<JobItem> Items);
 
+public sealed record CvJob(long Id, string Title, string? Company, string? Location, bool? IsRemote, string? Role,
+    string Level, string? ApplyUrl, string Source, decimal? SalaryMin, decimal? SalaryMax, string? SalaryCurrency,
+    string? SalaryInterval, IReadOnlyList<string> MatchedSkills, IReadOnlyList<string> MissingSkills,
+    int SameTitle);
+
+public sealed record CvGap(string Skill, int Jobs);
+
+public sealed record CvMatch(IReadOnlyList<string> CvSkills, IReadOnlyList<CvJob> Jobs, IReadOnlyList<CvGap> Missing,
+    int ActiveJobs, int JobsWithVectors);
+
+public sealed record Problem(string? Detail);
+
 public sealed record JobFilter(string? Q, string? Role, bool? Remote, string? Level, string? Skill, int Page);
 
 /// <summary>Thin client for the Radar API. In production the API is on the same origin (CloudFront routes
@@ -58,6 +72,25 @@ public sealed class RadarApi(HttpClient http)
             $"api/jobs?page={f.Page}&pageSize=20{Param("q", f.Q)}{Param("role", f.Role)}" +
             $"{Param("remote", f.Remote?.ToString().ToLowerInvariant())}{Param("level", f.Level)}{Param("skill", f.Skill)}",
             Json, ct);
+
+    /// <summary>Upload a CV. Returns the match, or the reason the service gives for refusing it.</summary>
+    public async Task<(CvMatch? Match, string? Error)> MatchCvAsync(byte[] pdf, bool? remote, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            remote is null ? "api/cv/match" : $"api/cv/match?remote={remote.Value.ToString().ToLowerInvariant()}");
+        request.Content = new ByteArrayContent(pdf);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        // CloudFront signs the request to the function and needs the body's hash from the sender.
+        request.Headers.Add("x-amz-content-sha256", Convert.ToHexStringLower(SHA256.HashData(pdf)));
+        using var response = await http.SendAsync(request, ct);
+        if (response.IsSuccessStatusCode)
+            return (await response.Content.ReadFromJsonAsync<CvMatch>(Json, ct), null);
+        if (response.Content.Headers.ContentType?.MediaType == "application/problem+json" &&
+            await response.Content.ReadFromJsonAsync<Problem>(Json, ct) is { Detail: { Length: > 0 } detail } &&
+            (int)response.StatusCode is not 500)
+            return (null, detail);
+        return (null, "The matching service did not answer. Try again in a minute.");
+    }
 
     private static string Param(string name, string? value) =>
         string.IsNullOrWhiteSpace(value) ? "" : $"&{name}={Uri.EscapeDataString(value.Trim())}";
