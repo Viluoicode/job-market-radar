@@ -31,5 +31,5 @@ this line can appear on the card even while the rest is covered by credit.
 
 - The export stops embedding after seven minutes and paces calls below the account quota.
 - Each CV instance answers at most ten uploads a minute, and the same file is not embedded twice within 30 minutes.
-- There is no shared daily cap on CV uploads yet (Sprint 4). At the account's limit of ten concurrent functions the
-  worst case is about 100 uploads a minute: roughly $0.03 a minute, or $40 a day, until it is stopped by hand.
+- At most 200 CV uploads a UTC day over all instances (DynamoDB counter, `cv_daily_limit`): about $0.06 a day, or $1.80
+  a month, if the limit is reached every day. The counter itself is one small write per upload.

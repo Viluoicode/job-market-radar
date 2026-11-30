@@ -46,9 +46,13 @@ the sender must state the body's SHA-256 (`x-amz-content-sha256`); the page comp
 - No fixed cost. Each CV uses two Lambda slots of the account's ten for a moment.
 - A parser bug triggered by a hostile PDF runs where there is no database and almost no permission.
 - Two cold starts can add up on the first request after a quiet period (measured in `docs/benchmark.md`).
-- **Abuse is slowed, not capped.** Every upload costs a model call (about $0.0003). Each instance answers ten uploads a
-  minute, but Lambda can run several instances and an in-memory limit cannot see the others. A shared daily cap is part
-  of Sprint 4; `cv` is outside the VPC, so a DynamoDB counter would be reachable without new networking.
+- **Model calls are capped.** Every upload costs a model call (about $0.0003). Each instance answers ten uploads a
+  minute, but Lambda can run several instances and an in-memory limit cannot see the others. So a DynamoDB counter
+  allows 200 uploads per UTC day over all instances (about $0.06 a day at most). `cv` is outside the VPC and reaches
+  DynamoDB without new networking. One conditional update checks and counts, so concurrent uploads cannot pass the
+  limit together. It runs after the file is read and before the model call, and it **fails closed**: no counter, no
+  call. Setting the limit to 0 switches CV matching off without a deployment of code. One person can still use up
+  the day for everyone; a limit per person is Sprint 4.
 
 ## Nightly embeddings
 

@@ -137,3 +137,23 @@ resource "aws_s3_bucket_notification" "snapshots" {
   }
   depends_on = [aws_lambda_permission.load_from_s3]
 }
+
+# CV uploads per UTC day, one item per day: the shared cap on paid model calls (ADR 004).
+resource "aws_dynamodb_table" "usage" {
+  #checkov:skip=CKV_AWS_28:A day's count is worthless the next day; nothing to restore.
+  #checkov:skip=CKV_AWS_119:Encrypted with the DynamoDB-owned key; the items are a date and a number.
+  #checkov:skip=CKV2_AWS_16:On-demand billing: no capacity to scale.
+  name         = "${var.project}-usage"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "day"
+
+  attribute {
+    name = "day"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+}

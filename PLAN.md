@@ -172,7 +172,7 @@ job-market-radar/
 - Nhận thẳng PDF (`application/pdf`), giới hạn 2MB và 10 trang; trích text bằng `PdfPig`
 - Skill: chạy regex của `skill_dictionary` trên text CV (khớp pipeline 1.000/1.000 tin mẫu, 29/11)
 - **Không lưu file CV**; kết quả giữ trong bộ nhớ 30 phút theo SHA-256 (*CV trùng không gọi AI lần 2*)
-- Giới hạn 10 lượt/phút mỗi instance; trần theo ngày dùng chung là việc của Sprint 4
+- Giới hạn 10 lượt/phút mỗi instance; trần 200 lượt/ngày cho mọi instance bằng DynamoDB (làm sớm từ 4.2, vì trang công khai)
 - Thông báo quyền riêng tư: CV được gửi qua Bedrock để phân tích, không lưu (Nghị định 13/2023)
 - [x] CV mẫu (tạo trong test, không dùng CV thật) trả skill hợp lý
 
@@ -218,7 +218,7 @@ FROM jobs WHERE is_active AND search_vector @@ websearch_to_tsquery('english', @
 - [ ] Test: lần gọi thứ 6 nhận 429
 
 ### 4.2 Budget guard
-- Đếm token Bedrock theo ngày trong Redis; vượt ngưỡng (vd 200k token/ngày) → tắt CV Matcher, hiện thông báo thân thiện
+- Đã làm ở S3: đếm lượt CV theo ngày trong DynamoDB (không có Redis trên cloud), vượt 200 lượt → 429 kèm thông báo
 - AWS Budgets: email cảnh báo ở $10 và $20
 - [ ] Giả lập vượt ngưỡng → UI hiện "Hết lượt hôm nay"
 

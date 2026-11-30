@@ -40,6 +40,8 @@ locals {
         ASPNETCORE_ENVIRONMENT = "Production"
         Radar__Mode            = "cv"
         Cv__ApiFunction        = "${var.project}-api" # a name, not a reference: both are in this map
+        Cv__UsageTable         = aws_dynamodb_table.usage.name
+        Cv__DailyLimit         = tostring(var.cv_daily_limit)
       }
     }
     export = {

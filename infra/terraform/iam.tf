@@ -67,12 +67,17 @@ resource "aws_iam_role_policy" "api" {
   policy = data.aws_iam_policy_document.api.json
 }
 
-# cv: embed with one model, and start the api function. No database, no storage.
+# cv: count the upload, embed with one model, and start the api function. No Postgres, no S3.
 data "aws_iam_policy_document" "cv" {
   statement {
     sid       = "EmbedTheCv"
     actions   = ["bedrock:InvokeModel"]
     resources = [local.embedding_model_arn]
+  }
+  statement {
+    sid       = "CountTheUpload"
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.usage.arn]
   }
   statement {
     sid       = "AskTheApiForTheMatch"

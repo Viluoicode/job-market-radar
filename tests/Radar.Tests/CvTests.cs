@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Amazon.DynamoDBv2;
+using Amazon.DynamoDBv2.Model;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -213,10 +215,68 @@ public class EmbeddingTests
     }
 }
 
+public class CvBudgetTests
+{
+    /// <summary>Answers UpdateItem and records it; every other call fails.</summary>
+    public class DynamoStub : System.Reflection.DispatchProxy
+    {
+        public UpdateItemRequest? Last;
+        public Exception? Fail;
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            Last = (UpdateItemRequest)args![0]!;
+            return Fail is null ? Task.FromResult(new UpdateItemResponse()) : Task.FromException<UpdateItemResponse>(Fail);
+        }
+    }
+
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private static (DynamoCvBudget Budget, DynamoStub Stub) Create(int limit)
+    {
+        var dynamo = System.Reflection.DispatchProxy.Create<IAmazonDynamoDB, DynamoStub>();
+        // 01:30 in Vietnam is still the previous UTC day.
+        var clock = new Clock(new DateTimeOffset(2026, 12, 1, 1, 30, 0, TimeSpan.FromHours(7)));
+        return (new DynamoCvBudget(dynamo, "usage", limit, clock), (DynamoStub)(object)dynamo);
+    }
+
+    [Fact]
+    public async Task One_conditional_update_checks_and_counts_the_utc_day()
+    {
+        var (budget, stub) = Create(200);
+        Assert.True(await budget.TryTakeAsync(default));
+        Assert.Equal("2026-11-30", stub.Last!.Key["day"].S);
+        Assert.Equal("200", stub.Last.ExpressionAttributeValues[":limit"].N);
+        Assert.Contains("uploads < :limit", stub.Last.ConditionExpression);
+        Assert.Equal(TimeSpan.FromHours(5.5), budget.UntilReset);
+    }
+
+    [Fact]
+    public async Task A_used_up_day_is_false_and_an_outage_is_not_mistaken_for_one()
+    {
+        var (budget, stub) = Create(200);
+        stub.Fail = new ConditionalCheckFailedException("limit");
+        Assert.False(await budget.TryTakeAsync(default));
+        stub.Fail = new AmazonDynamoDBException("down");
+        await Assert.ThrowsAsync<AmazonDynamoDBException>(() => budget.TryTakeAsync(default));
+    }
+
+    [Fact]
+    public async Task A_limit_of_zero_switches_matching_off()
+    {
+        var (budget, stub) = Create(0);
+        Assert.False(await budget.TryTakeAsync(default));
+        Assert.Null(stub.Last);
+    }
+}
+
 [Collection(PostgresCollection.Name)]
 public class CvMatchApiTests(PostgresFixture postgres)
 {
-    private async Task<HttpClient> ClientAsync(FakeEmbeddingClient? model = null)
+    private async Task<HttpClient> ClientAsync(FakeEmbeddingClient? model = null, ICvBudget? budget = null)
     {
         var connection = await postgres.NewDatabaseAsync();
         var day = new DateOnly(2026, 11, 26);
@@ -241,7 +301,11 @@ public class CvMatchApiTests(PostgresFixture postgres)
             b.UseEnvironment("Development");
             b.UseSetting("ConnectionStrings:Radar", connection);
             b.UseSetting("Database:MigrateOnStartup", "false");
-            b.ConfigureTestServices(s => s.AddSingleton<IEmbeddingClient>(model ?? new FakeEmbeddingClient()));
+            b.ConfigureTestServices(s =>
+            {
+                s.AddSingleton<IEmbeddingClient>(model ?? new FakeEmbeddingClient());
+                if (budget is not null) s.AddSingleton(budget);
+            });
         });
         return factory.CreateClient();
     }
@@ -307,6 +371,44 @@ public class CvMatchApiTests(PostgresFixture postgres)
         Assert.NotNull(limited.Headers.RetryAfter);
         // Only uploads are limited.
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+    }
+
+    [DockerFact]
+    public async Task The_daily_cap_counts_model_calls_only_and_closes_when_the_counter_fails()
+    {
+        var model = new FakeEmbeddingClient();
+        var budget = new FakeBudget { Left = 1 };
+        var client = await ClientAsync(model, budget);
+        var pdf = CvReadingTests.Pdf(CvReadingTests.DataEngineerCv);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(client, CvReadingTests.Pdf("Scan"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Upload(client, pdf)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Upload(client, pdf)).StatusCode);   // same file, from memory
+        Assert.Equal(1, budget.Asked);                                             // refused and repeated files are free
+
+        var other = CvReadingTests.Pdf([.. CvReadingTests.DataEngineerCv, "Another line"]);
+        var over = await Upload(client, other);
+        Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
+        Assert.Equal(TimeSpan.FromHours(2), over.Headers.RetryAfter?.Delta);
+        Assert.Contains("00:00 UTC", await over.Content.ReadAsStringAsync());
+
+        budget.Broken = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Upload(client, other)).StatusCode);
+        Assert.Equal(1, model.Calls);
+    }
+
+    private sealed class FakeBudget : ICvBudget
+    {
+        public int Left;
+        public int Asked;
+        public bool Broken;
+        public TimeSpan UntilReset => TimeSpan.FromHours(2);
+
+        public Task<bool> TryTakeAsync(CancellationToken ct)
+        {
+            if (Broken) throw new Amazon.DynamoDBv2.AmazonDynamoDBException("down");
+            Asked++;
+            return Task.FromResult(Left-- > 0);
+        }
     }
 
     [DockerFact]
