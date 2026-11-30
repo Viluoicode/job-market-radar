@@ -136,7 +136,7 @@ resource "aws_iam_role_policy" "load" {
   policy = data.aws_iam_policy_document.load.json
 }
 
-# The nightly schedule may start the export function and nothing else.
+# The schedules may start the export function (nightly) and keep the two public functions warm, nothing else.
 data "aws_iam_policy_document" "scheduler_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -158,14 +158,14 @@ resource "aws_iam_role" "scheduler" {
 }
 
 resource "aws_iam_role_policy" "scheduler" {
-  name = "start-export"
+  name = "start-export" # kept: renaming would replace it
   role = aws_iam_role.scheduler.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = "lambda:InvokeFunction"
-      Resource = aws_lambda_function.this["export"].arn
+      Resource = [for f in ["export", "api", "cv"] : aws_lambda_function.this[f].arn]
     }]
   })
 }

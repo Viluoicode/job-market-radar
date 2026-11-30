@@ -31,6 +31,7 @@ this line can appear on the card even while the rest is covered by credit.
 ## Limits in place
 
 - The export stops embedding after seven minutes and paces calls below the account quota.
+- The keep-warm schedule calls api and cv every five minutes (17,280 short calls a month, no Bedrock): free tier.
 - Each CV instance answers at most ten uploads a minute, and the same file is not embedded twice within 30 minutes.
 - At most 200 CV uploads a UTC day over all instances (DynamoDB counter, `cv_daily_limit`): about $0.06 a day, or $1.80
   a month, if the limit is reached every day. The counter itself is one small write per upload.

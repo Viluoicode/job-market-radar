@@ -70,8 +70,8 @@ CloudFront from a laptop in Vietnam.
 | The same, warm | 1.6 s |
 
 The goal of under 10 s holds warm and fails cold. Of the 21.4 s, the api function took 12 s from the request to its first
-query and 5 s for the queries (2.2 s of it full text on cold pages). A cold instance 15 minutes after a load showed the
-same 12 s, so the load is not the cause.
+query and 5 s for the queries (2.2 s of it full text on cold pages). A cold instance that started more than four minutes
+after a load had ended showed the same 12 s, so a load in progress does not explain it.
 
 **Changes made from these measurements** (CPU to the first match, one laptop core, local Postgres):
 
@@ -82,7 +82,31 @@ same 12 s, so the load is not the cause.
 | The same, with a warm-up match during start-up | 0.25–0.33 s | 0.4–0.8 s |
 
 The warm-up moves the work into Lambda's start phase, which gets more CPU. Memory goes from 1,024 to 1,769 MB (one whole
-vCPU), and the CV page wakes its function when it opens. To be measured again on AWS.
+vCPU), and the CV page wakes its function when it opens.
+
+**Measured on AWS after the change** (30 Nov 2026, 07:58 UTC, 3,945 vectors):
+
+| Request | Before | After |
+| --- | ---: | ---: |
+| Both functions cold, file sent without opening the page first | 21.4 s, 23.7 s | 11.7 s |
+| Warm | 1.6 s | 4.6 s (another CV) |
+
+The goal is still missed cold. The warm-up reached its first query only after 6 s of the start phase and stopped at its 7 s
+limit, which compiling alone does not explain (1.5 s on a laptop core): what it waits for is not known yet. The slow warm
+request spent 3.9 s in the full-text query, whose time depends on how many postings name the CV's skills and on
+which pages the 1 GB database holds in memory.
+
+**The full-text query, local, 9,047 postings.** For common skills Postgres scanned the table and unpacked every search
+vector; through the GIN index it reads only the matching ones, and the 50 results are the same in the same order:
+
+| CV skills | Pages, as planned | Pages, GIN index |
+| --- | ---: | ---: |
+| Machine learning (10 skills, 3,364 matches) | 44,504 | 13,071 |
+| C++, C#, .NET, SQL (2,453 matches) | 41,294 | 9,771 |
+| Frontend (6 skills, 1,068 matches) | 4,555 (already the index) | 4,555 |
+
+Rejected: ranking only the 300 to 1,000 postings that share most skills. No faster in memory, and for the C++/.NET
+skills only 4 to 6 of the first ten results remained.
 
 ## CV matching, local, 29 Nov 2026
 

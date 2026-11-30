@@ -23,6 +23,10 @@ resource "aws_db_parameter_group" "main" {
     apply_method = "pending-reboot" # a static parameter; RDS stores it this way, so any other value re-plans forever
   }
   parameter {
+    name  = "random_page_cost"
+    value = "1.1" # gp3 is an SSD; the default of 4 assumes a disk and makes full-text search skip its index
+  }
+  parameter {
     name  = "log_min_duration_statement"
     value = "1000" # log statements slower than 1 s
   }
