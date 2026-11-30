@@ -20,13 +20,14 @@
     </div>
 
     <label class="check">
-        <input type="checkbox" checked="@_remote" disabled="@_busy" @onchange="RemoteChangedAsync" />
+        <input type="checkbox" checked="@_choices.Remote" disabled="@_busy" @onchange="RemoteChangedAsync" />
         Remote roles only
     </label>
 
     <p class="privacy">
         Your CV is read in memory and its text, with whatever personal details it contains, is sent to Amazon Bedrock in
-        Singapore to compare its meaning with the postings. The file and its text are not stored. The result list is
+        Singapore to compare its meaning with the postings. The file and its text are not stored. What was read (skills,
+        level, years, title, country, and the numbers that stand for its meaning; no name or contact detail) is
         kept in memory for up to 30 minutes, so the same file is not processed twice.
     </p>
 </div>
@@ -42,13 +43,44 @@
     }
     else if (_match is not null && _match.Jobs.Count == 0)
     {
-        <p class="state"><strong>No open posting matched.</strong> @(_remote ? "Try again without the remote filter." : "Try a CV with more detail about your work.")</p>
+        <p class="state"><strong>No open posting matched.</strong> @(_choices.Remote ? "Try again without the remote filter." : "Try a CV with more detail about your work.")</p>
     }
 </div>
 
 @if (!_busy && _match is { Jobs.Count: > 0 } m)
 {
     <section class="panels" aria-label="What your CV says">
+        @if (m.Profile is { } read && m.Applied is { } used)
+        {
+            <div class="panel panel-wide">
+                <h2>What was read from your CV</h2>
+                <p class="lede">
+                    @(read.Title is null ? "No job title was recognised." : $"Latest job title: {read.Title}.")
+                    Rules read this and can be wrong, so correct it here. Postings at your level and in your country move up,
+                    those far from your level move down; none is hidden. Years count only when you enter them.
+                </p>
+                <div class="filters">
+                    <label class="field">
+                        Level
+                        <select value="@used.Level" @onchange="e => ChangeAsync(_choices with { Level = (string?)e.Value })">
+                            @foreach (var l in Levels) { <option value="@l">@Format.Level(l)</option> }
+                        </select>
+                    </label>
+                    <label class="field">
+                        Years of work
+                        <input type="number" min="0" max="60" step="0.5" inputmode="decimal" value="@Number(used.Years)"
+                               placeholder="@(read.Years is { } y ? $"CV: about {Number(y)}" : "not used")" @onchange="YearsChangedAsync" />
+                    </label>
+                    <label class="field">
+                        Country
+                        <select value="@(used.Country ?? "")" @onchange="e => ChangeAsync(_choices with { Country = (string?)e.Value ?? string.Empty })">
+                            <option value="">No preference</option>
+                            @foreach (var c in m.Countries ?? []) { <option value="@c">@c</option> }
+                        </select>
+                    </label>
+                </div>
+            </div>
+        }
         <div class="panel">
             <h2>Asked for, but not in your CV</h2>
             <p class="lede">Skills named in the @m.Jobs.Count postings below and not found in your CV.</p>
@@ -135,7 +167,8 @@
 
     private byte[]? _pdf;
     private string? _fileName;
-    private bool _remote;
+    private static readonly string[] Levels = ["NotStated", "Intern", "Junior", "Senior", "StaffPlus", "Lead"];
+    private CvChoices _choices = new();
     private bool _busy;
     private bool _reading;
     private string? _error;
@@ -150,6 +183,7 @@
         _fileName = file.Name;
         _match = null;
         _pdf = null;
+        _choices = new CvChoices(_choices.Remote);   // a new file is read afresh
         _error = null;
         if (file.Size > MaxBytes)
         {
@@ -181,11 +215,22 @@
         await MatchAsync();
     }
 
-    private async Task RemoteChangedAsync(ChangeEventArgs e)
+    private Task RemoteChangedAsync(ChangeEventArgs e) => ChangeAsync(_choices with { Remote = e.Value is true });
+
+    private Task YearsChangedAsync(ChangeEventArgs e) => ChangeAsync(_choices with
     {
-        _remote = e.Value is true;
+        Years = double.TryParse((string?)e.Value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var y) && y is >= 0 and <= 60 ? y : null,
+    });
+
+    private async Task ChangeAsync(CvChoices choices)
+    {
+        _choices = choices;
         if (_pdf is not null) await MatchAsync();
     }
+
+    private static string Number(double? value) =>
+        value?.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     private async Task MatchAsync()
     {
@@ -197,7 +242,7 @@
         _match = null;
         try
         {
-            (_match, _error) = await Api.MatchCvAsync(_pdf!, _remote ? true : null, ct);
+            (_match, _error) = await Api.MatchCvAsync(_pdf!, _choices, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)

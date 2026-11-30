@@ -95,7 +95,7 @@ schedule 02:30 ─► Lambda "export" ─► S3 snapshot ─► Lambda "load" �
   ([ADR 002](docs/adr/002-lambda-and-private-rds.md)).
 - CVs are handled by a function outside the VPC with no database access, which invokes the API function for the
   match ([ADR 004](docs/adr/004-cv-function-outside-the-vpc.md)).
-- About $15 a month, almost all of it the database ([cost](docs/cost.md)).
+- About $21 a month, almost all of it the database ([cost](docs/cost.md)).
 - Infrastructure: `infra/terraform` (applied by hand). Code: `scripts/package.ps1` then `scripts/deploy.ps1`,
   or the `deploy` job in CI on every push to `main` (GitHub OIDC, no stored keys).
 
@@ -139,7 +139,7 @@ Measured load and API timings: [docs/benchmark.md](docs/benchmark.md).
 | `GET /api/trends?role=data-engineer&weeks=8&top=20` | Top skills of the latest day with job count, company count, share, and the weekly average share; postings per week |
 | `GET /api/trends/salary?role=backend&currency=USD` | Published annual pay by title level (p25, median, p75 of range midpoints) plus how many postings it covers |
 | `GET /api/jobs?q=kafka&role=data&remote=true&level=Senior&skill=spark&page=1` | Active postings ranked by full-text search (title, then company, then description) |
-| `POST /api/cv/match?remote=true` | Body: a PDF (at most 2 MB, 10 pages). Ten closest postings with matched and missing skills, and the skills most often missing |
+| `POST /api/cv/match?remote=true&level=Junior&years=2&country=Vietnam` | Body: a PDF (at most 2 MB, 10 pages). What was read from it, ten closest postings with matched and missing skills, and the skills most often missing. The parameters correct what was read |
 | `GET /api/roles` | Role families in the loaded data |
 | `GET /health` | Status, latest loaded run and active job count |
 
@@ -150,8 +150,11 @@ list of known ones.
 
 - The PDF is read in memory. Its text, with whatever personal details it contains, is sent to Amazon Bedrock
   (ap-southeast-1) for an embedding and to the API function for the match. Neither the file nor the text is
-  stored or logged; the result list stays in memory for up to 30 minutes.
+  stored or logged; what was derived from it (vector, skills, level, years, title, country) stays in memory for up to
+  30 minutes.
 - Only text PDFs are read: a scanned CV (an image) is refused with a message.
+- Level and country move postings up or down, and the page shows them for correction. How well each field is read:
+  [docs/cv-reading.md](docs/cv-reading.md).
 - Skills are the 83 of the pipeline's dictionary; one written another way is not found. A high place means the
   posting is close to the CV, not that the employer will agree.
 - Ten uploads a minute per instance, and 200 a day over all instances (a DynamoDB counter). When the counter cannot

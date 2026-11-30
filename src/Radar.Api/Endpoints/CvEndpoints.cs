@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
 using Radar.Api.Services;
+using Radar.Domain;
 
 namespace Radar.Api.Endpoints;
 
@@ -66,8 +67,11 @@ public static class CvEndpoints
 
     private static async Task<Results<Ok<CvMatchResponse>, ProblemHttpResult>> MatchCv(HttpRequest request,
         HttpResponse response, CvEmbedder embedder, ICvMatcher matcher, ICvBudget budget, IMemoryCache cache, ILoggerFactory logs,
-        CancellationToken ct, bool? remote = null)
+        CancellationToken ct, bool? remote = null, JobLevel? level = null, double? years = null, string? country = null)
     {
+        if (years is < 0 or > 60) return TypedResults.Problem("years must be 0-60", statusCode: 400);
+        if (country is { Length: > 0 } && !CvProfileReader.Countries.Contains(country))
+            return TypedResults.Problem("Unknown country.", statusCode: 400);
         response.Headers.CacheControl = "no-store";
         if (request.ContentType?.StartsWith("application/pdf", StringComparison.OrdinalIgnoreCase) != true)
             return TypedResults.Problem("Send the PDF itself with Content-Type: application/pdf.", statusCode: 415);
@@ -80,11 +84,11 @@ public static class CvEndpoints
             return TypedResults.Problem("The CV is larger than 2 MB.", statusCode: 413);
         var pdf = body.ToArray();
 
-        // The same file again (a refresh, a second click) is answered from memory for a while: no second model
-        // call. The key is a hash; the file and its text are not kept, only the result.
-        var key = $"cv:{Convert.ToHexString(SHA256.HashData(pdf))}:{remote}";
-        if (cache.TryGetValue(key, out CvMatchResponse? cached) && cached is not null)
-            return TypedResults.Ok(cached);
+        // The same file again (a refresh, a changed level) needs no second model call. The key is a hash; the file
+        // and its text are not kept, only what was derived from them.
+        var key = $"cv:{Convert.ToHexString(SHA256.HashData(pdf))}";
+        if (cache.TryGetValue(key, out CvReading? seen) && seen is not null)
+            return TypedResults.Ok(await MatchAsync(seen, ""));
 
         string text;
         try
@@ -115,8 +119,21 @@ public static class CvEndpoints
             logs.CreateLogger("Radar.Cv").LogError("Counting or embedding the CV failed: {Error} {Message}", ex.ErrorCode, ex.Message);
             return TypedResults.Problem("CV matching is not available right now. Try again in a minute.", statusCode: 503);
         }
-        var result = await matcher.MatchAsync(new CvMatchRequest(text, vector, remote), ct);
-        cache.Set(key, result, TimeSpan.FromMinutes(30));
+        var reading = new CvReading(vector, CvProfileReader.Read(text, DateOnly.FromDateTime(DateTime.UtcNow)), null);
+        var result = await MatchAsync(reading, text);
+        cache.Set(key, reading with { Skills = result.CvSkills }, TimeSpan.FromMinutes(30));
         return TypedResults.Ok(result);
+
+        async Task<CvMatchResponse> MatchAsync(CvReading cv, string cvText)
+        {
+            // What the visitor sets wins over what was read; an empty country means anywhere.
+            var prefer = new CvPreferences(level ?? cv.Profile.Level, years,
+                country is null ? cv.Profile.Country : country.Length == 0 ? null : country);
+            var match = await matcher.MatchAsync(new CvMatchRequest(cvText, cv.Vector, remote, cv.Skills, prefer), ct);
+            return match with { Profile = cv.Profile, Applied = prefer, Countries = CvProfileReader.Countries };
+        }
     }
+
+    /// <summary>What is kept in memory for 30 minutes per file: no text, no name.</summary>
+    private sealed record CvReading(float[] Vector, CvProfile Profile, IReadOnlyList<string>? Skills);
 }

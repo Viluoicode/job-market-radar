@@ -175,6 +175,7 @@ job-market-radar/
 - Giới hạn 10 lượt/phút mỗi instance; trần 200 lượt/ngày cho mọi instance bằng DynamoDB (làm sớm từ 4.2, vì trang công khai)
 - Thông báo quyền riêng tư: CV được gửi qua Bedrock để phân tích, không lưu (Nghị định 13/2023)
 - [x] CV mẫu (tạo trong test, không dùng CV thật) trả skill hợp lý
+- [x] Đọc cấp bậc, số năm, chức danh, quốc gia; đo trên 46 CV giả ([cv-reading](docs/cv-reading.md)). Chỉ cấp bậc và quốc gia dùng để xếp hạng
 
 ### 3.4 Hybrid search
 ```sql

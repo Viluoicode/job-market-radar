@@ -107,8 +107,11 @@ vector; through the GIN index it reads only the matching ones, and the 50 result
 
 **On AWS with the index and the keep-warm schedule** (30 Nov 2026, 08:30 UTC): two CVs in 2.1 s and 2.4 s; the machine
 learning CV that took 4.6 s takes 2.4 s. `/api/jobs?q=python` 0.9 s, then 0.3 s. A cold start still needs 8.3 s of start
-phase: model 0.4 s, IAM token 0.2 s, and **5.3 s until the connection was open**. Npgsql 10 tries Kerberos encryption
-first, which this database does not offer; it is switched off and the start-up is to be measured again.
+phase: model 0.4 s, IAM token 0.1 to 0.2 s, and **5.3 s until the connection was open**. The first suspect, Npgsql 10
+trying Kerberos encryption before TLS, was wrong: with it switched off (09:19 UTC) the connection took 6.3 s. The database
+swaps about 350 MB of its 1 GB, and every IAM login goes through RDS's own proxy process; neither is shown to be the
+cause. The keep-warm schedule hides it from visitors, except on the first request after a deployment and when a second
+instance starts.
 
 Rejected: ranking only the 300 to 1,000 postings that share most skills. No faster in memory, and for the C++/.NET
 skills only 4 to 6 of the first ten results remained.

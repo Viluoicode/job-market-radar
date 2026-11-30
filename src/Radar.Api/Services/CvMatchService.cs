@@ -5,8 +5,14 @@ using Radar.Infrastructure;
 
 namespace Radar.Api.Services;
 
-/// <summary>What the CV function sends to the database side: the CV's text (for skills) and its vector.</summary>
-public sealed record CvMatchRequest(string Text, float[] Vector, bool? Remote = null);
+/// <summary>What moves a posting up or down. Level and country come from the CV or the visitor; years only from
+/// the visitor, because reading them is not reliable (docs/cv-reading.md).</summary>
+public sealed record CvPreferences(JobLevel Level = JobLevel.NotStated, double? Years = null, string? Country = null);
+
+/// <summary>What the CV function sends to the database side: the CV's text (for skills) and its vector. With
+/// <paramref name="Skills"/> given (a second look at the same CV) the text is not needed.</summary>
+public sealed record CvMatchRequest(string Text, float[] Vector, bool? Remote = null,
+    IReadOnlyList<string>? Skills = null, CvPreferences? Prefer = null);
 
 /// <param name="SameTitle">Further candidates with the same company and title (usually other locations), shown
 /// once.</param>
@@ -19,7 +25,13 @@ public sealed record MatchedJob(long Id, string Title, string? Company, string? 
 public sealed record SkillGap(string Skill, int Jobs);
 
 public sealed record CvMatchResponse(IReadOnlyList<string> CvSkills, IReadOnlyList<MatchedJob> Jobs,
-    IReadOnlyList<SkillGap> Missing, int ActiveJobs, int JobsWithVectors);
+    IReadOnlyList<SkillGap> Missing, int ActiveJobs, int JobsWithVectors)
+{
+    /// <summary>What the CV function read; null on the database side.</summary>
+    public CvProfile? Profile { get; init; }
+    public CvPreferences? Applied { get; init; }
+    public IReadOnlyList<string>? Countries { get; init; }
+}
 
 /// <summary>
 /// Ranks active postings for a CV with two lists merged by Reciprocal Rank Fusion (k = 60):
@@ -40,16 +52,14 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
         if (request.Vector.Length != RadarDbContext.EmbeddingDimensions)
             throw new ArgumentException($"The vector must have {RadarDbContext.EmbeddingDimensions} dimensions.");
         var matcher = await dictionary.GetAsync(ct);
-        var cvSkills = matcher.Find(null, request.Text);
+        var cvSkills = request.Skills ?? matcher.Find(null, request.Text);
 
         var (byMeaning, bySkills) = await CandidatesAsync(request, cvSkills, ct);
         var score = new Dictionary<long, double>();
         foreach (var list in new[] { byMeaning, bySkills })
             for (var i = 0; i < list.Count; i++)
                 score[list[i]] = score.GetValueOrDefault(list[i]) + 1.0 / (RrfK + i + 1);
-        var ranked = score.OrderByDescending(s => s.Value).ThenBy(s => s.Key).ToList();
-
-        var ids = ranked.Select(t => t.Key).ToList();
+        var ids = score.Keys.ToList();
         var jobs = await db.Jobs.AsNoTracking().Where(j => ids.Contains(j.Id))
             .Select(j => new
             {
@@ -59,9 +69,15 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
             })
             .ToDictionaryAsync(j => j.Id, ct);
 
+        var prefer = request.Prefer ?? new CvPreferences();
+        var ranked = score.Where(s => jobs.ContainsKey(s.Key))
+            .Select(s => new KeyValuePair<long, double>(s.Key,
+                s.Value * CvFit.Factor(prefer, jobs[s.Key].Level, jobs[s.Key].Location)))
+            .OrderByDescending(s => s.Value).ThenBy(s => s.Key).ToList();
+
         // One employer often lists a job once per city: those postings would fill the list (four of ten for a
         // data-engineer CV, 29 Nov 2026) and count their missing skills again.
-        var groups = ranked.Where(t => jobs.ContainsKey(t.Key))
+        var groups = ranked
             .GroupBy(t => (jobs[t.Key].Company?.Trim().ToLowerInvariant(), jobs[t.Key].Title.Trim().ToLowerInvariant()))
             .Take(Results);
         var have = cvSkills.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -140,6 +156,35 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
             "SELECT extversion AS \"Value\" FROM pg_extension WHERE extname = 'vector'").ToListAsync(ct)).SingleOrDefault();
         _iterativeScan = Version.TryParse(version, out var v) && v >= new Version(0, 8);
         return _iterativeScan.Value;
+    }
+}
+
+/// <summary>
+/// How a posting's level and place change its score. Nothing is excluded: a posting too high or too low counts 0.6,
+/// one at the same level 1.2, one in the person's country 1.15. A posting or CV without a level is left alone.
+/// </summary>
+public static class CvFit
+{
+    private static double? Rank(JobLevel level) => level switch
+    {
+        JobLevel.Intern => 0, JobLevel.Junior => 1, JobLevel.Senior => 3, JobLevel.StaffPlus or JobLevel.Lead => 4,
+        _ => null,
+    };
+
+    /// <summary>The level where postings name one, for people who gave years but no level.</summary>
+    private static double? Rank(double? years) => years switch
+    {
+        null => null, < 0.5 => 0, < 2 => 1, < 5 => 2, < 8 => 3, _ => 4,
+    };
+
+    public static double Factor(CvPreferences prefer, JobLevel job, string? location)
+    {
+        var factor = 1.0;
+        // Years the visitor typed are the better statement than a title word.
+        if ((Rank(prefer.Years) ?? Rank(prefer.Level)) is { } person && Rank(job) is { } posting)
+            factor *= Math.Abs(person - posting) switch { 0 => 1.2, >= 2 => 0.6, _ => 1 };
+        if (prefer.Country is { } country && CvProfileReader.IsIn(location, country)) factor *= 1.15;
+        return factor;
     }
 }
 

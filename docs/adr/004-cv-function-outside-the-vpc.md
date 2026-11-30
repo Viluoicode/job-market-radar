@@ -35,8 +35,9 @@ The one CloudFront path that accepts POST, `/api/cv/*`, goes to `cv`, which does
 reached anyway, it only reads public postings.
 
 **What happens to a CV.** Read in memory, at most 2 MB and 10 pages; the text goes to Bedrock and to `api`. Neither the
-file nor the text is stored or logged. The result (postings and skill names) stays in the instance's memory for up to
-30 minutes under the file's SHA-256, so a repeat needs no second model call.
+file nor the text is stored or logged. What was derived from it (vector, skill names, level, years, title, country) stays
+in the instance's memory for up to 30 minutes under the file's SHA-256, so a repeat or a corrected level needs no second
+model call. A request that reaches another instance counts as a new upload.
 
 **Upload format.** The body is the PDF itself, not a multipart form. When CloudFront signs a POST to a function URL,
 the sender must state the body's SHA-256 (`x-amz-content-sha256`); the page computes it.
