@@ -374,6 +374,24 @@ public class CvMatchApiTests(PostgresFixture postgres)
     }
 
     [DockerFact]
+    public async Task Waking_the_cv_function_costs_nothing()
+    {
+        var model = new FakeEmbeddingClient();
+        var budget = new FakeBudget { Left = 0 };
+        var client = await ClientAsync(model, budget);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/cv/status")).StatusCode);
+        Assert.Equal((0, 0), (model.Calls, budget.Asked));
+    }
+
+    [DockerFact]
+    public async Task A_warm_up_never_stops_the_start()
+    {
+        await ClientAsync();   // against a loaded database it succeeds
+        var services = new ServiceCollection().BuildServiceProvider();   // nothing registered: it fails
+        await WarmUp.RunAsync(services, NullLogger.Instance);
+    }
+
+    [DockerFact]
     public async Task The_daily_cap_counts_model_calls_only_and_closes_when_the_counter_fails()
     {
         var model = new FakeEmbeddingClient();

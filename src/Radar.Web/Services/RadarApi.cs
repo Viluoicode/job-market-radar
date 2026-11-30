@@ -73,6 +73,13 @@ public sealed class RadarApi(HttpClient http)
             $"{Param("remote", f.Remote?.ToString().ToLowerInvariant())}{Param("level", f.Level)}{Param("skill", f.Skill)}",
             Json, ct);
 
+    /// <summary>Start the CV function while the visitor looks for a file. Its answer does not matter.</summary>
+    public async Task WakeCvAsync()
+    {
+        try { using var response = await http.GetAsync("api/cv/status"); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+    }
+
     /// <summary>Upload a CV. Returns the match, or the reason the service gives for refusing it.</summary>
     public async Task<(CvMatch? Match, string? Error)> MatchCvAsync(byte[] pdf, bool? remote, CancellationToken ct)
     {

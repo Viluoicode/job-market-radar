@@ -142,6 +142,8 @@
     private CvMatch? _match;
     private CancellationTokenSource? _cts;
 
+    protected override void OnInitialized() => _ = Api.WakeCvAsync();
+
     private async Task ChooseAsync(InputFileChangeEventArgs e)
     {
         var file = e.File;

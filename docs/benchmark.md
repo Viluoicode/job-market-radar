@@ -56,6 +56,34 @@ function reports in CloudWatch and from a laptop in Vietnam through CloudFront.
 Observed once: the first two `/health` requests right after the load (07:05 UTC) waited 15 s each for a TCP
 connection to the database and failed; every request since connected normally. Watched, not yet explained.
 
+## CV matching on AWS, 30 Nov 2026
+
+Run `669a91ff…` (9,015 postings). Vectors existed for 3,945 of them when the CVs were matched. Invented CVs, through
+CloudFront from a laptop in Vietnam.
+
+| Step | Result |
+| --- | --- |
+| Export embeds its first 3,360 texts (seven-minute budget, 240,000 tokens a minute) | 413 s, no throttling, 1,096 MB of 1,536 MB |
+| Tokens billed, those texts and three CVs | 1.50 million (estimated 1.69) |
+| Load adds 3,945 vectors to the run already loaded | 27 s |
+| `POST /api/cv/match`, both functions cold | 21.4 s and 23.7 s |
+| The same, warm | 1.6 s |
+
+The goal of under 10 s holds warm and fails cold. Of the 21.4 s, the api function took 12 s from the request to its first
+query and 5 s for the queries (2.2 s of it full text on cold pages). A cold instance 15 minutes after a load showed the
+same 12 s, so the load is not the cause.
+
+**Changes made from these measurements** (CPU to the first match, one laptop core, local Postgres):
+
+| Build | CPU of the first request | Its time |
+| --- | ---: | ---: |
+| As deployed (compiled while running) | 1.9–2.6 s | 2.4–7.6 s |
+| ReadyToRun, no tiered PGO | 0.8–1.1 s | 1.2–1.7 s |
+| The same, with a warm-up match during start-up | 0.25–0.33 s | 0.4–0.8 s |
+
+The warm-up moves the work into Lambda's start phase, which gets more CPU. Memory goes from 1,024 to 1,769 MB (one whole
+vCPU), and the CV page wakes its function when it opens. To be measured again on AWS.
+
 ## CV matching, local, 29 Nov 2026
 
 Setup: laptop, Postgres 16 with pgvector 0.8.0 in Docker, 9,047 real postings of 26 Nov 2026, Release build. Bedrock

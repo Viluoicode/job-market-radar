@@ -132,8 +132,8 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
     private async Task<bool> IterativeScanAsync(CancellationToken ct)
     {
         if (_iterativeScan is { } known) return known;
-        var version = await db.Database.SqlQueryRaw<string>(
-            "SELECT extversion AS \"Value\" FROM pg_extension WHERE extname = 'vector'").FirstOrDefaultAsync(ct);
+        var version = (await db.Database.SqlQueryRaw<string>(
+            "SELECT extversion AS \"Value\" FROM pg_extension WHERE extname = 'vector'").ToListAsync(ct)).SingleOrDefault();
         _iterativeScan = Version.TryParse(version, out var v) && v >= new Version(0, 8);
         return _iterativeScan.Value;
     }
