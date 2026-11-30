@@ -7,11 +7,11 @@ $out = Join-Path $root "artifacts"
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $out | Out-Null
 
-function Publish-Function([string]$project, [string]$name) {
+function Publish-Function([string]$project, [string]$name, [string[]]$extra = @()) {
     $dir = Join-Path $out $name
     # Framework-dependent: the dotnet10 Lambda runtime provides .NET and ASP.NET Core.
     dotnet publish (Join-Path $root "src/$project") -c Release -r linux-arm64 --self-contained false `
-        -p:GenerateDocumentationFile=false -o $dir --nologo -v q
+        -p:GenerateDocumentationFile=false -o $dir --nologo -v q $extra
     if ($LASTEXITCODE -ne 0) { throw "publish $project failed" }
     Get-ChildItem $dir -Recurse -Include *.pdb | Remove-Item
     $zip = Join-Path $out "$name.zip"
@@ -19,7 +19,8 @@ function Publish-Function([string]$project, [string]$name) {
     "{0,-12} {1,6:N1} MB zipped" -f "$name.zip", ((Get-Item $zip).Length / 1MB)
 }
 
-Publish-Function "Radar.Api" "api"
+# The API answers people, so it is compiled ahead of time (ReadyToRun): less than half the CPU to the first answer.
+Publish-Function "Radar.Api" "api" @("-p:PublishReadyToRun=true")
 Publish-Function "Radar.Loader" "loader"
 
 dotnet publish (Join-Path $root "src/Radar.Web") -c Release -o (Join-Path $out "web") --nologo -v q

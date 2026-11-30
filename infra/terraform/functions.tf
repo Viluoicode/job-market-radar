@@ -19,7 +19,7 @@ locals {
   functions = {
     api = {
       handler     = "Radar.Api"
-      memory      = 1024
+      memory      = 1769 # one whole vCPU: start-up is CPU work
       timeout     = 30
       in_vpc      = true
       description = "Radar public API (ASP.NET Core minimal API)"
@@ -32,7 +32,7 @@ locals {
     }
     cv = {
       handler     = "Radar.Api" # the same package as api, in another mode
-      memory      = 1024
+      memory      = 1769
       timeout     = 30
       in_vpc      = false
       description = "CV matching: PDF to text to embedding, then the match through the api function"

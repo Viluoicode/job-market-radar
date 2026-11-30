@@ -39,12 +39,22 @@ public static class CvEndpoints
     /// <summary>The public CV upload. Runs where Bedrock is reachable (the CV function, or locally).</summary>
     public static void MapCv(this IEndpointRouteBuilder app)
     {
+        app.MapCvStatus();
         app.MapPost("/api/cv/match", MatchCv)
             .RequireRateLimiting(RateLimit)
             .WithSummary("Match a PDF CV against open postings")
             .WithDescription("Body: the PDF itself (Content-Type: application/pdf, at most 2 MB). The file is read in " +
                              "memory; its text goes to Amazon Bedrock for an embedding. Neither is stored.");
     }
+
+    /// <summary>Costs nothing and counts nothing: the CV page calls it on opening, so the function has started
+    /// by the time a file is chosen.</summary>
+    public static void MapCvStatus(this IEndpointRouteBuilder app) =>
+        app.MapGet("/api/cv/status", (HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return TypedResults.Ok(new { status = "ok" });
+        }).WithSummary("Wakes the CV function");
 
     /// <summary>The database half, called by the CV function through Lambda Invoke. Not routed by CloudFront.</summary>
     public static void MapInternalCv(this IEndpointRouteBuilder app)

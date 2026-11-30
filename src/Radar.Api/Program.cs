@@ -132,6 +132,11 @@ if (withCv)
     app.UseRateLimiter();
     app.MapCv();
 }
+
+// On Lambda by default; Radar:WarmUp=true tries it elsewhere.
+if (mode == "api" && app.Configuration.GetValue("Radar:WarmUp",
+        Environment.GetEnvironmentVariable("AWS_LAMBDA_FUNCTION_NAME") is not null))
+    await WarmUp.RunAsync(app.Services, app.Logger);
 app.Run();
 
 public partial class Program;

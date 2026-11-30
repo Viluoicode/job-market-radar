@@ -161,7 +161,7 @@ job-market-radar/
 ### 3.1 Bedrock
 - Model: `cohere.embed-multilingual-v3` ở `ap-southeast-1` (cần chấp nhận thoả thuận Marketplace một lần cho tài khoản)
 - Package: `AWSSDK.BedrockRuntime`, `InvokeModel`, 96 văn bản mỗi lần; client ở `src/Radar.Infrastructure/Embeddings.cs`
-- [ ] Gọi thật 1 lần, ghi latency vào `docs/benchmark.md`
+- [x] Gọi thật, ghi latency vào `docs/benchmark.md` (30/11)
 
 ### 3.2 Backfill
 - Export embed job có nội dung mới (so hash), load ghi `embedding` + `embedding_hash`; cache vector trên S3

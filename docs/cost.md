@@ -21,6 +21,7 @@ read 29 Nov 2026; to be checked against the first bill).
 | Item | Volume | USD |
 | --- | --- | ---: |
 | First embedding of all postings | 4.15 million tokens, estimated from 8,220 distinct texts (9,047 postings, 29 Nov 2026) at four characters a token | about 0.42, once |
+| Measured on 30 Nov 2026: 3,360 texts and three CVs | 1.50 million tokens billed | 0.15 |
 | A normal night | Only new or edited postings | to be measured |
 | One CV | At most five pieces of 512 tokens | about 0.0003 |
 
