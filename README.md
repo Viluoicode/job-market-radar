@@ -154,7 +154,8 @@ list of known ones.
 - Only text PDFs are read: a scanned CV (an image) is refused with a message.
 - Skills are the 83 of the pipeline's dictionary; one written another way is not found. A high place means the
   posting is close to the CV, not that the employer will agree.
-- Ten uploads a minute per instance. There is no shared daily cap yet (Sprint 4).
+- Ten uploads a minute per instance, and 200 a day over all instances (a DynamoDB counter). When the counter cannot
+  be reached, uploads are refused.
 
 To try it locally, the API needs AWS credentials that may call `bedrock:InvokeModel`, and a database loaded with
 `Embeddings__Enabled=true`.

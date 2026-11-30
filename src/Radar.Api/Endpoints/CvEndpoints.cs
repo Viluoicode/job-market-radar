@@ -16,8 +16,7 @@ public static class CvEndpoints
 
     /// <summary>
     /// Every upload costs a model call, so each instance answers at most <see cref="RequestsPerMinute"/>. This
-    /// slows abuse down; it is not a spending cap, because Lambda may run several instances (the shared daily
-    /// cap is Sprint 4).
+    /// slows abuse down; the spending cap is <see cref="ICvBudget"/>, which every instance shares.
     /// </summary>
     public static void AddCvRateLimit(this IServiceCollection services) => services.AddRateLimiter(o =>
     {
@@ -56,7 +55,7 @@ public static class CvEndpoints
     }
 
     private static async Task<Results<Ok<CvMatchResponse>, ProblemHttpResult>> MatchCv(HttpRequest request,
-        HttpResponse response, CvEmbedder embedder, ICvMatcher matcher, IMemoryCache cache, ILoggerFactory logs,
+        HttpResponse response, CvEmbedder embedder, ICvMatcher matcher, ICvBudget budget, IMemoryCache cache, ILoggerFactory logs,
         CancellationToken ct, bool? remote = null)
     {
         response.Headers.CacheControl = "no-store";
@@ -87,15 +86,23 @@ public static class CvEndpoints
             return TypedResults.Problem(ex.Message, statusCode: 400);
         }
 
+        // Counted last, so a refused or repeated file takes nothing, and before the model call, so a failed call
+        // still counts. No counter, no call: an outage must not open the cap.
         float[] vector;
         try
         {
+            if (!await budget.TryTakeAsync(ct))
+            {
+                response.Headers.RetryAfter =
+                    ((int)Math.Ceiling(budget.UntilReset.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                return TypedResults.Problem("Today's CV matches are used up. It opens again at 00:00 UTC.", statusCode: 429);
+            }
             vector = await embedder.EmbedAsync(text, ct);
         }
         catch (AmazonServiceException ex)
         {
             // The message names the AWS error, never the CV.
-            logs.CreateLogger("Radar.Cv").LogError("Embedding the CV failed: {Error} {Message}", ex.ErrorCode, ex.Message);
+            logs.CreateLogger("Radar.Cv").LogError("Counting or embedding the CV failed: {Error} {Message}", ex.ErrorCode, ex.Message);
             return TypedResults.Problem("CV matching is not available right now. Try again in a minute.", statusCode: 503);
         }
         var result = await matcher.MatchAsync(new CvMatchRequest(text, vector, remote), ct);

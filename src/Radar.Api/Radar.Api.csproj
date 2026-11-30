@@ -5,6 +5,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" />
+    <PackageReference Include="AWSSDK.DynamoDBv2" />
     <PackageReference Include="AWSSDK.Lambda" />
     <PackageReference Include="PdfPig" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

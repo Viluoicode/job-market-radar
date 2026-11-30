@@ -57,3 +57,13 @@ variable "export_schedule" {
   type        = string
   default     = "cron(30 2 * * ? *)"
 }
+
+variable "cv_daily_limit" {
+  description = "CV uploads per UTC day, over all instances. 0 switches CV matching off."
+  type        = number
+  default     = 200 # about $0.06 a day at most
+  validation {
+    condition     = var.cv_daily_limit >= 0 && floor(var.cv_daily_limit) == var.cv_daily_limit
+    error_message = "A whole number, 0 or more."
+  }
+}

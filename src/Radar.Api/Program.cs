@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Amazon;
+using Amazon.DynamoDBv2;
 using Amazon.Lambda;
+using Amazon.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Radar.Api.Endpoints;
 using Radar.Api.Services;
@@ -65,6 +67,24 @@ if (withCv)
     builder.Services.AddCvRateLimit();
     builder.Services.AddSingleton<IEmbeddingClient>(_ => new BedrockEmbeddingClient(region));
     builder.Services.AddSingleton<CvEmbedder>();
+    var usageTable = builder.Configuration["Cv:UsageTable"];
+    if (mode == "cv" && string.IsNullOrWhiteSpace(usageTable))
+        throw new InvalidOperationException("Cv:UsageTable is required in cv mode: uploads are paid model calls.");
+    if (string.IsNullOrWhiteSpace(usageTable))
+    {
+        builder.Services.AddSingleton<ICvBudget, UnlimitedCvBudget>();
+    }
+    else
+    {
+        var dailyLimit = builder.Configuration.GetValue("Cv:DailyLimit", 0);   // unset means closed
+        builder.Services.AddSingleton<IAmazonDynamoDB>(_ => new AmazonDynamoDBClient(new AmazonDynamoDBConfig
+        {
+            RegionEndpoint = RegionEndpoint.GetBySystemName(region),
+            RetryMode = RequestRetryMode.Standard, MaxErrorRetry = 2, Timeout = TimeSpan.FromSeconds(3),
+        }));
+        builder.Services.AddSingleton<ICvBudget>(sp => new DynamoCvBudget(sp.GetRequiredService<IAmazonDynamoDB>(),
+            usageTable, dailyLimit, TimeProvider.System));
+    }
     if (mode == "cv")
     {
         var apiFunction = builder.Configuration["Cv:ApiFunction"]
