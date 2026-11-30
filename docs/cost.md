@@ -7,11 +7,11 @@ replaced when a full month has been billed.
 
 | Item | USD | Basis |
 | --- | ---: | --- |
-| RDS `db.t4g.micro`, single AZ | about 11.7 | Estimated (list price) |
-| RDS storage, 20 GB gp3 | about 2.8 | Estimated (list price) |
+| RDS `db.t4g.micro`, single AZ | 18.25 | Billed usage of 28 Nov 2026, before credits: $0.60 a day ($0.025 an hour) |
+| RDS storage, 20 GB gp3 | 2.80 | Billed usage of 28 Nov 2026: $0.092 a day |
 | Lambda, CloudFront, S3, EventBridge, logs | under 1 | Free tiers at this traffic |
 | Networking (no NAT, no interface endpoints) | 0 | [ADR 002](adr/002-lambda-and-private-rds.md), [ADR 004](adr/004-cv-function-outside-the-vpc.md) |
-| **Total** | **about 15** | |
+| **Total** | **about 21** | Until 30 Nov 2026 this page estimated 15: the instance price was too low |
 
 ## Embeddings (Bedrock, Cohere Embed Multilingual v3)
 

@@ -40,8 +40,15 @@ public sealed record CvJob(long Id, string Title, string? Company, string? Locat
 
 public sealed record CvGap(string Skill, int Jobs);
 
+public sealed record CvProfile(double? Years, string? YearsFrom, string Level, string? Title, string? Country);
+
+public sealed record CvPreferences(string Level, double? Years, string? Country);
+
 public sealed record CvMatch(IReadOnlyList<string> CvSkills, IReadOnlyList<CvJob> Jobs, IReadOnlyList<CvGap> Missing,
-    int ActiveJobs, int JobsWithVectors);
+    int ActiveJobs, int JobsWithVectors, CvProfile? Profile, CvPreferences? Applied, IReadOnlyList<string>? Countries);
+
+/// <summary>What the visitor set; null leaves what was read from the CV.</summary>
+public sealed record CvChoices(bool Remote = false, string? Level = null, double? Years = null, string? Country = null);
 
 public sealed record Problem(string? Detail);
 
@@ -81,10 +88,12 @@ public sealed class RadarApi(HttpClient http)
     }
 
     /// <summary>Upload a CV. Returns the match, or the reason the service gives for refusing it.</summary>
-    public async Task<(CvMatch? Match, string? Error)> MatchCvAsync(byte[] pdf, bool? remote, CancellationToken ct)
+    public async Task<(CvMatch? Match, string? Error)> MatchCvAsync(byte[] pdf, CvChoices choices, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post,
-            remote is null ? "api/cv/match" : $"api/cv/match?remote={remote.Value.ToString().ToLowerInvariant()}");
+        var query = (choices.Remote ? "&remote=true" : "") + Param("level", choices.Level) +
+                    Param("years", choices.Years?.ToString(System.Globalization.CultureInfo.InvariantCulture)) +
+                    (choices.Country is null ? "" : $"&country={Uri.EscapeDataString(choices.Country)}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/cv/match?{query.TrimStart('&')}".TrimEnd('?'));
         request.Content = new ByteArrayContent(pdf);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
         // CloudFront signs the request to the function and needs the body's hash from the sender.

@@ -1,0 +1,457 @@
+# Invented CVs with the answer for each field. Written before the reader (CvProfileReader); the rules were developed
+# on "dev" only and scored once on "hold". People, companies and dates are made up. As of 30 Nov 2026.
+# ### id | split | years of work (- = not stated) | level | latest job title | country (- = not stated)
+### 01 | dev | 4.8 | NotStated | Data Engineer | Vietnam
+Tran Van Mau
+Data Engineer
+Ho Chi Minh City, Vietnam | mau@example.com | linkedin.com/in/example
+SUMMARY
+Data engineer who builds batch and streaming pipelines for analytics teams.
+EXPERIENCE
+Data Engineer, Sample Retail
+Feb 2023 - Present
+- Built Kafka to Spark ingestion on AWS for 40 analysts
+- Cut the nightly run from 6 hours to 2 hours
+Data Analyst, Sample Bank
+Feb 2022 - Jan 2023
+- SQL models and Python reports for credit risk
+EDUCATION
+BSc Information Technology, Sample University, 2017 - 2021
+SKILLS
+Python, SQL, Spark, Kafka, Airflow, AWS
+### 02 | hold | 6 | Senior | Senior Backend Engineer | Germany
+Sam Muster
+Berlin, Germany
+sam@example.com
+Profile
+Backend engineer with 6 years of experience in payments and event driven systems.
+Work experience
+Senior Backend Engineer | Sample Pay GmbH | 01/2023 - present
+Designed Go microservices with PostgreSQL and Redis, on call for the ledger service.
+Backend Engineer | Sample Shop | 11/2020 - 12/2022
+Java and Spring Boot REST APIs, RabbitMQ, Docker.
+Education
+MSc Computer Science, TU Sample, 2018 - 2020
+### 03 | dev | 2.5 | Junior | Junior Frontend Developer | Poland
+Kim Przyklad
+Junior Frontend Developer
+Warsaw, Poland
+Employment history
+06/2024 – now   Junior Frontend Developer, Sample Travel
+React and TypeScript booking flow, component library in Storybook.
+Education
+2020 – 2024 BSc Computer Science, Sample Polytechnic
+Skills: JavaScript, TypeScript, React, CSS, HTML, Git
+### 04 | hold | 0.5 | Intern | Software Engineer Intern | Vietnam
+Le Thi Mau
+Software Engineer Intern
+Da Nang, Viet Nam
+Education
+Sample University of Technology, Software Engineering, 2023 - 2027 (expected)
+Experience
+Software Engineer Intern - Sample Software
+June 2026 - Nov 2026
+Wrote REST endpoints in Java and unit tests.
+Projects
+Course project: library app (2025)
+### 05 | dev | 12 | Lead | Engineering Manager | United Kingdom
+Alex Placeholder
+London, United Kingdom
+Engineering leader with 12+ years of experience building platform teams.
+Professional experience
+Engineering Manager, Sample Bank plc (2021 - present)
+Lead a team of 9 engineers for the payments platform.
+Senior Software Engineer, Sample Media (2017 - 2021)
+Software Engineer, Sample Games (2014 - 2017)
+Education
+BEng, Sample College, 2010 - 2014
+### 06 | hold | 8 | StaffPlus | Staff Software Engineer | United States
+Jordan Sample
+San Francisco, CA, USA
+Staff Software Engineer
+Over 8 years of experience in distributed systems.
+Experience
+Staff Software Engineer, Sample Cloud, 2022 - Present
+Senior Software Engineer, Sample Cloud, 2019 - 2022
+Software Engineer, Example Labs, 2018 - 2019
+Education
+B.S. Computer Science, Sample State University, 2014 - 2018
+### 07 | dev | 2 | NotStated | Kỹ sư dữ liệu | Vietnam
+Nguyễn Văn Mẫu
+Kỹ sư dữ liệu
+TP. Hồ Chí Minh, Việt Nam
+MỤC TIÊU
+Kỹ sư dữ liệu với 2 năm kinh nghiệm, muốn học thêm về xử lý dữ liệu thời gian thực.
+KINH NGHIỆM LÀM VIỆC
+Kỹ sư dữ liệu - Công ty Mẫu
+12/2024 - nay
+Viết pipeline bằng Python và SQL, lập lịch bằng Airflow.
+HỌC VẤN
+Đại học Mẫu, Công nghệ thông tin, 2020 - 2024
+### 08 | hold | 3.2 | NotStated | Lập trình viên .NET | Vietnam
+Phạm Thị Ví Dụ
+Lập trình viên .NET
+Hà Nội
+Kinh nghiệm
+Lập trình viên .NET, Công ty Phần mềm Mẫu
+Tháng 09/2023 - Hiện tại
+Phát triển API bằng ASP.NET Core và SQL Server.
+Học vấn
+Đại học Bách khoa Mẫu, 2019 - 2023
+Kỹ năng: C#, .NET, SQL Server, Docker
+### 09 | dev | - | NotStated | - | Vietnam
+Vo Van Thu
+Can Tho, Vietnam
+Objective
+Recent graduate looking for a first job in software testing.
+Education
+Can Tho Sample University, Information Technology, 2022 - 2026
+Projects
+Online shop with Node.js and MongoDB, 2025
+Skills
+Java, Node.js, MongoDB, Git
+### 10 | hold | - | NotStated | - | Netherlands
+Robin Voorbeeld
+Utrecht, Netherlands
+Education
+BSc Artificial Intelligence, Sample University Utrecht, 2022 - 2026
+Thesis: Retrieval augmented generation for legal documents (2026)
+Certificates
+AWS Cloud Practitioner, 2025
+Languages
+Dutch, English
+### 11 | dev | 5.9 | Senior | Senior Data Scientist | France
+Camille Exemple
+Senior Data Scientist
+Paris, France
+EXPERIENCE
+Senior Data Scientist
+Sample Assurance, Paris
+Jan 2024 to present
+Pricing models in Python and scikit-learn.
+Data Scientist
+Sample Telecom, Lyon
+Jan 2021 to Dec 2023
+EDUCATION
+MSc Statistics, Universite Exemple, 2018 to 2020
+### 12 | hold | 4 | NotStated | DevOps Engineer | Singapore
+Wei Contoh
+DevOps Engineer | Singapore
+Career history
+DevOps Engineer, Sample Fintech Pte Ltd, Dec 2022 – Present
+Kubernetes, Terraform and GitHub Actions for 60 services.
+Academic background
+Diploma in Infocomm, Sample Polytechnic, 2019 – 2022
+Certifications
+CKA, 2024
+### 13 | dev | 7.9 | Lead | Tech Lead | India
+Ravi Udaharan
+Tech Lead
+Bengaluru, India
+Work Experience
+Tech Lead, Sample Commerce, Jan 2022 - Present
+Lead Java and Spring Boot services for checkout.
+Senior Software Engineer, Example Infotech, Jan 2019 - Dec 2021
+Education
+B.Tech, Sample Institute of Technology, 2014 - 2018
+### 14 | hold | 10 | NotStated | Site Reliability Engineer | Ireland
+Aoife Sampla
+Dublin, Ireland
+SRE with 10 years' experience across cloud and on-premise systems.
+Employment
+Site Reliability Engineer, Sample Stream, 2020 - current
+Systems Engineer, Sample Hosting, 2016 - 2020
+Education
+BSc, Sample Institute, 2012 - 2016
+### 15 | dev | 3 | NotStated | Machine Learning Engineer | Canada
+Lee Placeholder
+Machine Learning Engineer
+Toronto, Canada
+Machine learning engineer with three years of experience serving models in production.
+Experience
+Machine Learning Engineer, Sample Health, 2023-11 - present
+PyTorch, FastAPI, Kubernetes.
+Education
+MSc Computer Science, Sample University, 2021 - 2023
+### 16 | hold | 5 | Senior | Senior QA Engineer | Spain
+Carmen Ejemplo
+Senior QA Engineer
+Madrid, Spain
+I have been testing web products for five years.
+Experience
+Senior QA Engineer, Sample Viajes, 2023/05 - present
+QA Engineer, Sample Seguros, 2021/12 - 2023/04
+Education
+Degree in Mathematics, Universidad Ejemplo, 2016 - 2020
+### 17 | dev | 3.5 | NotStated | Full Stack Developer | Vietnam
+Hoàng Minh Thử
+Full Stack Developer
+Đà Nẵng, Việt Nam
+Kinh nghiệm làm việc
+Full Stack Developer - Công ty A
+06/2024 - Hiện tại
+React, Node.js, PostgreSQL
+Web Developer (freelance)
+06/2023 - 05/2024
+Dự án
+Website bán hàng cá nhân, 01/2021 - 03/2021
+Học vấn
+Đại học Mẫu, 2019 - 2023
+### 18 | hold | 6 | NotStated | Product Designer | Portugal
+Ines Exemplo
+Product Designer
+Lisbon, Portugal
+Six years of experience in product design and design systems.
+Experience
+Product Designer, Sample Mobility, Sep 2022 - Present
+UX Designer, Sample Agency, Nov 2020 - Aug 2022
+Education
+BA Design, Universidade Exemplo, 2016 - 2019
+### 19 | dev | 4 | NotStated | Android Developer | Brazil
+Joao Exemplo
+Android Developer
+Sao Paulo, Brazil
+Experiencia
+Android Developer, Sample Bank, 12/2022 - present
+Kotlin, Jetpack Compose. Our team shipped 5 years of backlog in 12 months.
+Education
+BSc, Universidade Exemplo, 2018 - 2022
+### 20 | hold | 2 | Junior | Junior Data Analyst | Vietnam
+Bui Thi Mau
+Junior Data Analyst
+Hanoi, Vietnam
+Working experience
+Junior Data Analyst at Sample Logistics (12/2024 - Present)
+Power BI dashboards and SQL for a company with 20 years in the market.
+Education
+Bachelor of Economics, Sample University (2020 - 2024)
+### 21 | dev | 9 | StaffPlus | Principal Engineer | Australia
+Taylor Sample
+Sydney, Australia
+Principal Engineer
+9 yrs experience in search and data platforms.
+Experience
+Principal Engineer, Example Search, Mar 2022 - Present
+Senior Engineer, Example Search, Dec 2017 - Feb 2022
+Education
+BSc, Sample University, 2013 - 2017
+### 22 | hold | 1.5 | NotStated | Business Analyst | Vietnam
+Đỗ Văn Ví
+Business Analyst
+Quận 7, TP.HCM
+Tóm tắt
+Business Analyst có 1,5 năm kinh nghiệm trong lĩnh vực ngân hàng.
+Kinh nghiệm
+Business Analyst, Ngân hàng Mẫu, 06/2025 - nay
+Học vấn
+Đại học Kinh tế Mẫu, 2021 - 2025
+### 23 | dev | 6.4 | NotStated | Security Engineer | Japan
+Yuki Rei
+Security Engineer
+Tokyo, Japan
+Work history
+July 2023 - Present: Security Engineer, Sample Electric
+August 2019 - October 2022: Network Engineer, Sample Denki
+Education
+April 2015 - March 2019: BEng, Sample University
+### 24 | hold | 7 | Senior | Senior Cloud Architect | Switzerland
+Nico Beispiel
+Senior Cloud Architect
+Zurich, Switzerland
+Experience
+Senior Cloud Architect, Sample Versicherung AG, 12.2022 - heute
+Cloud Engineer, Sample IT, 12.2019 - 11.2022
+Education
+MSc, Beispiel Hochschule, 2017 - 2019
+### 25 | dev | 2 | NotStated | Data Analyst | Vietnam
+Tran Thi Vi Du
+Ky su du lieu, 2 nam kinh nghiem
+TP HCM
+Kinh nghiem
+Data Analyst tai Cong ty Mau, 2024 - 2026
+SQL, Python, Power BI
+Hoc van
+Dai hoc Mau, 2020 - 2024
+### 26 | hold | 3 | NotStated | Java Developer | Vietnam
+Pham Van Thu
+Java Developer
+Ho Chi Minh, Viet Nam
+Kinh nghiem lam viec
+Java Developer - Cong ty Phan mem Mau
+12/2023 - hien tai
+Spring Boot, Oracle, Kafka
+Hoc van
+Dai hoc Cong nghe Mau, 2019 - 2023
+### 27 | dev | 4.1 | NotStated | Platform Engineer | Sweden
+Elin Exempel
+Stockholm, Sweden
+elin@example.com
+Platform Engineer, Sample Music AB
+Nov 2022 - Present
+Internal developer platform on Kubernetes.
+Parental leave
+Jan 2022 - Oct 2022
+Education
+MSc, Exempel University, 2016 - 2021
+### 28 | hold | 11 | Lead | Head of Data | United States
+Morgan Example
+Head of Data
+Austin, Texas, United States
+Data leader with more than 11 years of experience.
+Experience
+Head of Data, Sample Grocer, 2021 - Present
+Data Engineering Manager, Sample Grocer, 2018 - 2021
+Data Engineer, Example Ads, 2015 - 2018
+Education
+BS, Example University, 2011 - 2015
+### 29 | dev | 1 | NotStated | Software Tester | Vietnam
+Ly Thi Mau
+Software Tester
+Dong Nai, Vietnam
+Experience
+Software Tester, Sample Outsourcing, Dec 2025 - Present
+Manual tests and Selenium scripts. Available from January 2027.
+Education
+Sample University of Dong Nai, 2021 - 2025
+### 30 | hold | 2.9 | NotStated | iOS Developer | Germany
+Luca Beispiel
+iOS Developer
+Remote, based in Munich, Germany
+Projects
+Fitness app, Mar 2020 - Jun 2020
+Experience
+iOS Developer, Sample Auto, Jan 2024 - Present
+Swift and SwiftUI.
+Education
+BSc, Beispiel University, Oct 2019 - Sep 2023
+# The "hard" set: written after the rules were fixed, to break them (odd headings, columns, unusual dates and titles).
+# Scored once, the rules were not changed for it.
+### 31 | hard | 5.7 | NotStated | Scrum Master | Germany
+Pat Muster
+Scrum Master
+Leipzig, Germany
+E X P E R I E N C E
+Scrum Master, Sample Logistik
+03/21 - present
+Facilitated four teams.
+E D U C A T I O N
+BA, Muster Hochschule, 2016 - 2020
+### 32 | hard | 3.9 | NotStated | Data Steward | Netherlands
+Noa Voorbeeld
+CONTACT            EXPERIENCE
+Rotterdam, Netherlands     Data Steward, Sample Haven
+noa@example.com            Since January 2023
+SKILLS             Master data, SQL
+Python             EDUCATION
+SQL                MSc, 2019 - 2022
+### 33 | hard | 10 | Senior | Senior Software Engineer | Canada
+Chris Sample
+Montreal, QC
+Over a decade building e-commerce software.
+Experience
+Senior Software Engineer @ Sample Boutique (2016 - Present)
+Education
+BEng, Sample University (2012 - 2016)
+### 34 | hard | 3 | NotStated | Nhà phát triển phần mềm | Vietnam
+Trần Văn Khó
+Nhà phát triển phần mềm
+Bình Dương
+3 năm trong ngành phần mềm
+CÔNG VIỆC
+Công ty Mẫu, từ 12/2023 đến nay
+HỌC TẬP
+Đại học Mẫu 2019-2023
+### 35 | hard | 2.4 | NotStated | Software Developer | Vietnam
+Nguyen Thi Kho
+Software Developer, Hue City
+WORK
+Software Developer
+Company A: July 2024 - Present
+INTERNSHIP
+Intern at Company B, Jan 2024 - Mar 2024
+EDUCATION: 2020-2024
+### 36 | hard | 7 | Lead | VP of Engineering | United States
+Dana Sample
+VP of Engineering | Denver, Colorado
+EXPERIENCE
+VP of Engineering, Sample Energy, Nov. 2023-Present
+Director of Engineering, Sample Energy, Dec. 2019-Oct. 2023
+Board adviser, Example Club, 2010-2012
+### 37 | hard | 1.3 | NotStated | Backend Developer | India
+Asha Udaharan
+Backend Developer
+Chennai, India
+Experience
+Backend Developer, Example Soft (Summer 2025 - Present)
+Node.js, MongoDB. Product used for 10 years of customer experience research.
+### 38 | hard | 4.5 | NotStated | Cloud Engineer | Italy
+Gio Esempio
+Cloud Engineer
+Torino, Italia
+Esperienza lavorativa
+Cloud Engineer - Sample Spa
+giugno 2022 - presente
+Istruzione
+Laurea, 2018 - 2022
+### 39 | hard | 6 | NotStated | Consultant | United Kingdom
+Robin Placeholder
+Leeds, UK
+Experience
+Consultant, Sample Advisory LLP, 2020 - Present
+Clients: Example Bank (2020 - 2022), Example Health (2022 - Present)
+Education
+BSc Physics, Sample University, 2016 - 2020
+### 40 | hard | 2 | Junior | Jr. DevOps Engineer | Vietnam
+Le Van Kho
+Jr. DevOps Engineer
+Address: District 1, HCMC
+Work Experience (2 years)
+Jr. DevOps Engineer, Example Cloud VN, 12/2024 ~ now
+Education
+2020 ~ 2024 University of Examples
+### 41 | hard | - | NotStated | - | France
+Sacha Exemple
+Toulouse, France
+Formation
+Master Informatique, 2024 - 2026
+Projets
+Moteur de recherche, 2025 - 2026
+Competences
+Python, Java
+### 42 | hard | 9.9 | StaffPlus | Principal Data Engineer | United States
+Riley Sample
+Principal Data Engineer
+Remote (US)
+Employment
+Sample Health | Principal Data Engineer | Jan 2021 - Present
+Sample Health | Senior Data Engineer | Jan 2017 - Dec 2020
+Open source maintainer, 2012 - Present
+### 43 | hard | 3 | NotStated | QA Engineer | Poland
+Ola Przyklad
+Gdansk, Poland
+QA Engineer. Experience: 3 years in testing mobile apps.
+Work experience
+QA Engineer, Sample Mobile, 2023.12 - present
+### 44 | hard | 15 | NotStated | Database Administrator | Philippines
+Jo Halimbawa
+Cebu City, Philippines
+Database Administrator, 15 years
+Experience
+Database Administrator, Sample Telco, 2011 to present
+### 45 | hard | 0.4 | Intern | Data Science Intern | Vietnam
+Pham Minh Kho
+Third-year student, Hanoi
+Experience
+Data Science Intern, Example Lab
+Aug 2026 - Nov 2026
+Teaching volunteer, Aug 2023 - Nov 2026
+Education
+Sample University, 2023 - 2027
+### 46 | hard | 5 | Lead | Trưởng nhóm kỹ thuật | Vietnam
+Hoàng Thị Khó
+Trưởng nhóm kỹ thuật
+Nha Trang, Khánh Hòa
+Kinh nghiệm
+Trưởng nhóm kỹ thuật tại Công ty Mẫu (12/2021 – nay), quản lý 8 lập trình viên
+Học vấn
+Đại học Nha Trang Mẫu, 2017 – 2021

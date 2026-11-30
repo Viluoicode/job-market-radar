@@ -468,6 +468,34 @@ public class CvMatchApiTests(PostgresFixture postgres)
     }
 
     [DockerFact]
+    public async Task What_was_read_is_shown_and_can_be_corrected_without_a_second_model_call()
+    {
+        var model = new FakeEmbeddingClient();
+        var client = await ClientAsync(model);
+        var pdf = CvReadingTests.Pdf(["Alex Example", "Junior Data Engineer", "Hanoi, Vietnam", "Experience",
+            "Junior Data Engineer, Sample Retail", "Jan 2025 - Present", .. CvReadingTests.DataEngineerCv]);
+        var first = await (await Upload(client, pdf)).Content.ReadFromJsonAsync<JsonElement>();
+        var read = first.GetProperty("profile");
+        Assert.Equal(("Junior", "Junior Data Engineer", "Vietnam"), (read.GetProperty("level").GetString(),
+            read.GetProperty("title").GetString(), read.GetProperty("country").GetString()));
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("applied").GetProperty("years").ValueKind);   // read, not used
+        Assert.DoesNotContain("Alex", first.GetRawText());
+        double Score(JsonElement body, string title) => body.GetProperty("jobs").EnumerateArray()
+            .Single(j => j.GetProperty("title").GetString() == title).GetProperty("score").GetDouble();
+
+        var content = new ByteArrayContent(pdf) { Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") } };
+        var senior = await (await client.PostAsync("/api/cv/match?level=Senior&country=", content)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Senior", senior.GetProperty("applied").GetProperty("level").GetString());
+        Assert.Equal(JsonValueKind.Null, senior.GetProperty("applied").GetProperty("country").ValueKind);
+        Assert.True(Score(senior, "Senior Data Engineer") > Score(first, "Senior Data Engineer"));
+        Assert.Equal(first.GetProperty("cvSkills").GetRawText(), senior.GetProperty("cvSkills").GetRawText());
+        Assert.Equal(1, model.Calls);
+
+        var bad = new ByteArrayContent(pdf) { Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/cv/match?country=Atlantis", bad)).StatusCode);
+    }
+
+    [DockerFact]
     public async Task Wrong_files_get_a_clear_error_and_nothing_is_matched()
     {
         var client = await ClientAsync();

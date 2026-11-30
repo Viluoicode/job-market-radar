@@ -38,7 +38,7 @@ Postgres to write it.
 
 ## Consequences
 
-- **Cost is about $15 a month**, almost all of it the database (instance and 20 GB of storage). Lambda,
+- **Cost is about $21 a month** (measured 28 Nov 2026; estimated as 15 when this was decided), almost all of it the database (instance and 20 GB of storage). Lambda,
   CloudFront, S3 and the schedule stay within free tiers at this traffic.
 - **No NAT gateway** (about $35 a month) and **no interface endpoints** (about $7 a month each). This is what
   the export/load split buys: one function in the VPC would need one or the other to reach Athena and STS.
