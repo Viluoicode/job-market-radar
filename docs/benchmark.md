@@ -105,6 +105,11 @@ vector; through the GIN index it reads only the matching ones, and the 50 result
 | C++, C#, .NET, SQL (2,453 matches) | 41,294 | 9,771 |
 | Frontend (6 skills, 1,068 matches) | 4,555 (already the index) | 4,555 |
 
+**On AWS with the index and the keep-warm schedule** (30 Nov 2026, 08:30 UTC): two CVs in 2.1 s and 2.4 s; the machine
+learning CV that took 4.6 s takes 2.4 s. `/api/jobs?q=python` 0.9 s, then 0.3 s. A cold start still needs 8.3 s of start
+phase: model 0.4 s, IAM token 0.2 s, and **5.3 s until the connection was open**. Npgsql 10 tries Kerberos encryption
+first, which this database does not offer; it is switched off and the start-up is to be measured again.
+
 Rejected: ranking only the 300 to 1,000 postings that share most skills. No faster in memory, and for the C++/.NET
 skills only 4 to 6 of the first ten results remained.
 

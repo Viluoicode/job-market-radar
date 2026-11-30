@@ -38,6 +38,7 @@ public static class Database
     {
         var csb = new NpgsqlConnectionStringBuilder(connectionString);
         csb.CommandTimeout = Math.Max(csb.CommandTimeout, 300);
+        csb.GssEncryptionMode = GssEncryptionMode.Disable;
         return csb.ConnectionString;
     }
 
@@ -55,6 +56,9 @@ public static class Database
     public static NpgsqlDataSource IamDataSource(string connectionString, string region)
     {
         var builder = new NpgsqlDataSourceBuilder(connectionString);
+        // Npgsql 10 tries Kerberos (GSS) encryption before TLS. RDS here has no Kerberos, and opening a connection
+        // took 5.3 s on Lambda (30 Nov 2026, the IAM token only 0.2 s of it). TLS is required either way.
+        builder.ConnectionStringBuilder.GssEncryptionMode = GssEncryptionMode.Disable;
         var endpoint = RegionEndpoint.GetBySystemName(region);
         builder.UsePeriodicPasswordProvider(
             async (settings, _) =>

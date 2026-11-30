@@ -41,6 +41,20 @@ public class JobLevelTests
         Assert.Equal(expected, JobLevels.FromTitle(title));
 }
 
+public class DatabaseConnectionTests
+{
+    [Fact]
+    public void Connections_to_rds_skip_the_kerberos_handshake_and_keep_tls()
+    {
+        const string cs = "Host=db;Database=radar;Username=radar_api;SSL Mode=Require";
+        var batch = new Npgsql.NpgsqlConnectionStringBuilder(Radar.Infrastructure.Database.ForBatch(cs));
+        using var source = Radar.Infrastructure.Database.IamDataSource(cs, "ap-southeast-1");
+        var api = new Npgsql.NpgsqlConnectionStringBuilder(source.ConnectionString);
+        foreach (var c in new[] { batch, api })
+            Assert.Equal((Npgsql.GssEncryptionMode.Disable, Npgsql.SslMode.Require), (c.GssEncryptionMode, c.SslMode));
+    }
+}
+
 public class GoldPublicationTests
 {
     private const string Run = "d365bd5a-51f8-4e7d-867b-906a919ef6df";
