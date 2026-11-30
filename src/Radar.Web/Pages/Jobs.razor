@@ -5,7 +5,8 @@
 
 <PageTitle>Open roles · Job Market Radar</PageTitle>
 
-<h1 class="bulletin">Open engineering roles, linked to the employer's own posting.</h1>
+<section class="stage">
+<h1 class="bulletin page-title">Open engineering roles, linked to the employer's own posting.</h1>
 
 <form class="search" role="search" @onsubmit="Search" @onsubmit:preventDefault>
     <label class="visually-hidden" for="q">Search postings</label>
@@ -41,6 +42,7 @@
         <input type="text" value="@Skill" placeholder="e.g. Python" @onchange="e => Apply(skill: (string?)e.Value)" />
     </label>
 </div>
+</section>
 
 @if (_error)
 {
@@ -60,7 +62,7 @@ else
     <ol class="postings">
         @foreach (var j in _page.Items)
         {
-            <li class="posting">
+            <li class="posting posting-wide">
                 <h3>
                     @if (j.ApplyUrl is { } url)
                     {

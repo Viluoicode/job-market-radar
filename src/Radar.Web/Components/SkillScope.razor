@@ -1,0 +1,215 @@
+@* The skills of the latest day as an instrument. Every skill is a line that grows from the rim towards the hub: the
+   longer it is, the larger the share of postings that name the skill; the sector is its kind; a larger head means more
+   employers. The hub points at, and reads out, the skill under the mouse, else the first. The ranking on the page
+   carries every number, so the dial is one image to a screen reader. *@
+
+<svg class="scope" viewBox="0 0 @W @H" role="img" aria-label="@Summary()">
+    <circle class="dial" cx="@Cx" cy="@Cy" r="@R" />
+    @foreach (var ring in _rings.Skip(1))
+    {
+        <circle class="ring" cx="@Cx" cy="@Cy" r="@N(Radius(ring))" />
+    }
+    <path class="ticks" d="@Graduation" />
+    @foreach (var s in _sectors)
+    {
+        <path class="rim @(s == Shown?.Sector ? "lit" : "")" d="@Arc(s.From + 0.012, s.To - 0.012, R + 12)" />
+        <SvgText Class="@(s == Shown?.Sector ? "region lit" : "region")" X="@Px(s.Middle, R + 30)" Y="@(Py(s.Middle, R + 30) + 5)" Anchor="@Anchor(s.Middle)" Value="@s.Label" />
+    }
+    @foreach (var m in _marks)
+    {
+        <line class="stem @(m == Shown ? "active" : "")" x1="@N(Px(m.Angle, R))" y1="@N(Py(m.Angle, R))" x2="@N(m.X)" y2="@N(m.Y)" pathLength="1" style="animation-delay:@N(0.2 + m.Turn * 0.9)s" />
+    }
+    @foreach (var ring in _rings.Skip(1))
+    {
+        <SvgText Class="sounding" X="@(Cx - 6)" Y="@(Cy - Radius(ring) + 14)" Anchor="end" Value="@($"{ring}%")" />
+    }
+    @if (Shown is { } shown)
+    {
+        <g class="needle" style="transform-origin:@(Cx)px @(Cy)px;transform:rotate(@N(_needle)deg)">
+            <path d="@Pointer" />
+        </g>
+    }
+    @foreach (var m in _marks)
+    {
+        <g class="mark @(m == Shown ? "active" : "") @(m.Rank > 6 ? "minor" : "")"
+           style="animation-delay:@N(0.5 + m.Turn * 0.9)s" @onmouseenter="() => OnActive.InvokeAsync(m.Skill)" @onmouseleave="() => OnActive.InvokeAsync(null)">
+            <circle class="reach" cx="@N(m.X)" cy="@N(m.Y)" r="18" />
+            <circle class="blip" cx="@N(m.X)" cy="@N(m.Y)" r="@N(m.Size)" />
+            <SvgText Class="name" X="@m.LabelX" Y="@(m.LabelY + 5)" Anchor="@m.LabelAnchor" Value="@m.Skill" />
+        </g>
+    }
+    <circle class="hub" cx="@Cx" cy="@Cy" r="@Hub" />
+    @if (Shown is { } read)
+    {
+        <SvgText Class="readout" X="@Cx" Y="@(Cy + 8)" Anchor="middle" Value="@Format.Pct(read.Share)" />
+        <SvgText Class="readout-name" X="@Cx" Y="@(Cy + 36)" Anchor="middle" Value="@read.Skill" />
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SkillTrend> Skills { get; set; } = [];
+    [Parameter] public string? Active { get; set; }
+    [Parameter] public EventCallback<string?> OnActive { get; set; }
+
+    private const int W = 820, H = 680;
+    private const double Cx = 410, Cy = 340, R = 278, Hub = 82;
+
+    private sealed record Sector(string Label, double From, double To)
+    {
+        public double Middle => (From + To) / 2;
+    }
+
+    private sealed class Mark
+    {
+        public required string Skill;
+        public required Sector Sector;
+        public int Rank;
+        public decimal Share;
+        public double X, Y, LabelX, LabelY, Size, Turn, Angle;
+        public string LabelAnchor = "start";
+    }
+
+    // The order keeps related kinds next to each other around the dial.
+    private static readonly (string Category, string Label)[] Kinds =
+    [
+        ("language", "Languages"), ("framework", "Frameworks"), ("practice", "Practices"), ("devops", "Delivery"), ("cloud", "Cloud"),
+        ("database", "Databases"), ("data", "Data"), ("analytics", "Analytics"), ("ml", "Machine learning"),
+    ];
+
+    private static readonly string Graduation = string.Concat(Enumerable.Range(0, 180).Select(i =>
+    {
+        var a = i * Math.PI / 90;
+        var inner = R - (i % 15 == 0 ? 10 : 5);
+        return $"M{N(Px(a, R))} {N(Py(a, R))}L{N(Px(a, inner))} {N(Py(a, inner))}";
+    }));
+
+    private static readonly string Pointer = $"M{N(Cx - 9)} {N(Cy - Hub + 2)}L{N(Cx)} {N(Cy - Hub - 11)}L{N(Cx + 9)} {N(Cy - Hub + 2)}Z";
+
+    private List<int> _rings = [0, 5, 10, 15, 20];
+    private List<Sector> _sectors = [];
+    private List<Mark> _marks = [];
+    private double _top = 25;
+    private double _needle;
+    private IReadOnlyList<SkillTrend>? _drawn;
+
+    private Mark? Shown => _marks.FirstOrDefault(m => m.Skill == Active) ?? _marks.MinBy(m => m.Rank);
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_drawn, Skills))   // a hover must not lay the dial out again
+        {
+            _drawn = Skills;
+            Arrange();
+        }
+        // The needle takes the short way round.
+        if (Shown is { } shown) _needle += Math.IEEERemainder(shown.Turn * 360 - _needle, 360);
+    }
+
+    private void Arrange()
+    {
+        _marks = [];
+        _sectors = [];
+        if (Skills.Count == 0) return;
+
+        var max = (double)Skills.Max(s => s.SharePct);
+        var step = max > 60 ? 20 : max > 25 ? 10 : max > 10 ? 5 : 2;
+        _top = Math.Ceiling((max + step * 0.4) / step) * step;
+        _rings = Enumerable.Range(0, (int)(_top / step)).Select(i => i * step).ToList();
+
+        var groups = Kinds.Select(k => (k.Label, Items: Skills.Where(s => s.Category == k.Category).ToList()))
+            .Concat([("Other", Skills.Where(s => Kinds.All(k => k.Category != s.Category)).ToList())])
+            .Where(g => g.Item2.Count > 0).ToList();
+        // A sector is as wide as it needs to be for its marks, with a little room even for one.
+        var total = groups.Sum(g => g.Item2.Count + 0.8);
+        var employers = Math.Max(1, Skills.Max(s => s.CompanyCount));
+        var at = -Math.PI / 2;
+        foreach (var (label, items) in groups)
+        {
+            var width = 2 * Math.PI * (items.Count + 0.8) / total;
+            var sector = new Sector(label, at, at + width);
+            _sectors.Add(sector);
+            for (var i = 0; i < items.Count; i++)
+            {
+                var angle = at + width * (i + 0.9) / (items.Count + 0.8);
+                var r = Radius((double)items[i].SharePct);
+                _marks.Add(new Mark
+                {
+                    Skill = items[i].Skill, Sector = sector, Rank = items[i].Rank, Share = items[i].SharePct, Angle = angle,
+                    X = Px(angle, r), Y = Py(angle, r),
+                    Size = 3.5 + 6 * Math.Sqrt((double)items[i].CompanyCount / employers),
+                    Turn = (angle + Math.PI / 2) / (2 * Math.PI),
+                });
+            }
+            at += width;
+        }
+        PlaceNames();
+        _marks = _marks.OrderByDescending(m => m.Rank).ToList();   // the most requested are drawn on top
+    }
+
+    /// <summary>Give each name the place that covers least: either side of its mark, level with it or a line off, or
+    /// above or below. The most requested skills choose first.</summary>
+    private void PlaceNames()
+    {
+        var placed = new List<(double L, double T, double R, double B)>();
+        foreach (var m in _marks.OrderBy(m => m.Rank))
+        {
+            var width = m.Skill.Length * 8.4 + 4;
+            var outward = m.X >= Cx;
+            var best = double.MaxValue;
+            (double L, double T, double R, double B) kept = default;
+            foreach (var anchor in outward ? new[] { "start", "end", "middle" } : ["end", "start", "middle"])
+                foreach (var dy in anchor == "middle" ? new[] { -m.Size - 13, m.Size + 13 } : [0.0, -13, 13, -22, 22])
+                {
+                    var at = anchor switch { "start" => m.X + m.Size + 6, "end" => m.X - m.Size - 6, _ => m.X };
+                    var l = anchor switch { "start" => at, "end" => at - width, _ => at - width / 2 };
+                    var box = (L: l, T: m.Y + dy - 10, R: l + width, B: m.Y + dy + 10);
+                    var cost = Math.Abs(dy) * 0.6 + (anchor == (outward ? "start" : "end") ? 0 : 4);
+                    foreach (var o in placed) cost += 2 * Overlap(box, o);
+                    foreach (var o in _marks)
+                    {
+                        if (!ReferenceEquals(o, m))
+                            cost += 4 * Overlap(box, (o.X - o.Size - 2, o.Y - o.Size - 2, o.X + o.Size + 2, o.Y + o.Size + 2));
+                        // A name may cross a line, but rather not: sample the line from its head to the rim.
+                        for (var t = 0.0; t < 1; t += 0.06)
+                        {
+                            var x = o.X + (Px(o.Angle, R) - o.X) * t;
+                            var y = o.Y + (Py(o.Angle, R) - o.Y) * t;
+                            if (x > box.L && x < box.R && y > box.T && y < box.B) cost += o.Rank == 1 ? 40 : 12;
+                        }
+                    }
+                    // Names stay between the hub and the rim: outside are the names of the sectors, inside the readout.
+                    foreach (var x in new[] { box.L, (box.L + box.R) / 2, box.R })
+                    {
+                        var d = Math.Sqrt((x - Cx) * (x - Cx) + (m.Y + dy - Cy) * (m.Y + dy - Cy));
+                        cost += Math.Max(0, d - R) * 6 + Math.Max(0, Hub + 8 - d) * 8;
+                    }
+                    // The percentages are written left of the upper axis.
+                    cost += 0.6 * Overlap(box, (Cx - 36, Cy - R, Cx - 2, Cy));
+                    if (cost >= best) continue;
+                    best = cost;
+                    kept = box;
+                    m.LabelX = at;
+                    m.LabelAnchor = anchor;
+                    m.LabelY = m.Y + dy;
+                }
+            placed.Add(kept);
+        }
+    }
+
+    private static double Overlap((double L, double T, double R, double B) a, (double L, double T, double R, double B) b) =>
+        Math.Max(0, Math.Min(a.R, b.R) - Math.Max(a.L, b.L)) * Math.Max(0, Math.Min(a.B, b.B) - Math.Max(a.T, b.T));
+
+    private double Radius(double share) => Hub + 14 + (R - Hub - 14) * (1 - share / _top);
+    private static double Px(double angle, double r) => Cx + r * Math.Cos(angle);
+    private static double Py(double angle, double r) => Cy + r * Math.Sin(angle);
+    private static string Anchor(double angle) => Math.Cos(angle) switch { > 0.25 => "start", < -0.25 => "end", _ => "middle" };
+    private static string N(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Arc(double from, double to, double r) =>
+        $"M {N(Px(from, r))} {N(Py(from, r))} A {N(r)} {N(r)} 0 {(to - from > Math.PI ? 1 : 0)} 1 {N(Px(to, r))} {N(Py(to, r))}";
+
+    private string Summary() => Skills.Count == 0
+        ? "Waiting for skill data"
+        : "Most requested skills, first to fifth: " +
+          string.Join(", ", Skills.OrderBy(s => s.Rank).Take(5).Select(s => $"{s.Skill} {Format.Pct(s.SharePct)}")) + ". The table lists all.";
+}
