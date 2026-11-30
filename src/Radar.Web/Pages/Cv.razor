@@ -4,7 +4,8 @@
 
 <PageTitle>Match my CV · Job Market Radar</PageTitle>
 
-<h1 class="bulletin bulletin-wide">Open roles that fit your CV, and the skills they ask for that it leaves out.</h1>
+<section class="stage">
+<h1 class="bulletin page-title">Open roles that fit your CV, and the skills they ask for that it leaves out.</h1>
 
 <div class="upload">
     <div class="dropzone" aria-busy="@_busy">
@@ -31,6 +32,7 @@
         kept in memory for up to 30 minutes, so the same file is not processed twice.
     </p>
 </div>
+</section>
 
 <div aria-live="polite">
     @if (_busy)
@@ -142,6 +144,16 @@
                         @if (j.IsRemote == true) { <li class="remote">Remote</li> }
                         @if (j.Level != "NotStated") { <li>@Format.Level(j.Level)</li> }
                     </ul>
+                }
+                @if (j.MatchedSkills.Count + j.MissingSkills.Count is > 0 and var listed)
+                {
+                    <div class="strip">
+                        <span class="strip-cells" aria-hidden="true">
+                            @foreach (var _ in j.MatchedSkills) { <i class="have"></i> }
+                            @foreach (var _ in j.MissingSkills) { <i></i> }
+                        </span>
+                        <span>@j.MatchedSkills.Count of @listed listed skills are in your CV</span>
+                    </div>
                 }
                 <dl class="fit">
                     <dt>In your CV</dt>

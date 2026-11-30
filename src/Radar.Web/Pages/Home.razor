@@ -5,43 +5,53 @@
 
 <PageTitle>@(Role is null ? "Skill trends" : $"{Role} skills") · Job Market Radar</PageTitle>
 
-<div class="controls">
-    <label class="field">
-        Role
-        <select value="@(Role ?? "")" @onchange="ChangeRole">
-            <option value="">All postings</option>
-            @foreach (var r in _roles)
-            {
-                <option value="@r">@r</option>
-            }
-        </select>
-    </label>
-</div>
+<section class="stage hero">
+    <div class="hero-text">
+        @if (_error)
+        {
+            <h1 class="bulletin">The data service did not answer.</h1>
+            <p class="bulletin-sub">It may be starting up. <button type="button" class="primary" @onclick="LoadAsync">Try again</button></p>
+        }
+        else if (_trends is null)
+        {
+            <h1 class="bulletin" aria-busy="true">Reading today's postings</h1>
+        }
+        else if (_trends.Skills.Count == 0)
+        {
+            <h1 class="bulletin">No skill data for this role yet.</h1>
+            <p class="bulletin-sub">Choose another role, or check back after the next nightly update.</p>
+        }
+        else
+        {
+            <h1 class="bulletin @(Role is null ? "" : "bulletin-role")">@Headline()</h1>
+            <p class="bulletin-sub">@Followers()</p>
+        }
 
-@if (_error)
-{
-    <h1 class="bulletin">The data service did not answer.</h1>
-    <p class="bulletin-sub">It may be starting up. <button type="button" class="primary" @onclick="LoadAsync">Try again</button></p>
-}
-else if (_trends is null)
-{
-    <h1 class="bulletin" aria-busy="true">Reading today's postings</h1>
-}
-else if (_trends.Skills.Count == 0)
-{
-    <h1 class="bulletin">No skill data for this role yet.</h1>
-    <p class="bulletin-sub">Choose another role, or check back after the next nightly update.</p>
-}
-else
-{
-    <h1 class="bulletin @(Role is null ? "" : "bulletin-wide")">@Headline()</h1>
-    <p class="bulletin-sub">@Followers()</p>
+        <label class="field role">
+            Show the skills asked of
+            <select value="@(Role ?? "")" @onchange="ChangeRole">
+                <option value="">All postings</option>
+                @foreach (var r in _roles)
+                {
+                    <option value="@r">@r</option>
+                }
+            </select>
+        </label>
+        <p class="how">The closer a line reaches to the centre, the more postings name that skill. A larger head means more employers ask for it.</p>
+        <a class="button" href="cv">Match my CV to open roles</a>
+    </div>
+    <div class="hero-scope" @key="Role">
+        <SkillScope Skills="_trends?.Skills ?? Empty" Active="@_active" OnActive="s => _active = s" />
+    </div>
+</section>
 
+@if (_trends is { Skills.Count: > 0 })
+{
     <div class="panels">
         <section class="panel" aria-labelledby="skills-title">
             <h2 id="skills-title">Most requested skills</h2>
             <p class="lede">Share of @Format.Count(_trends.PostingTotal) open postings that name each skill, @Format.Date(_trends.SnapshotDate!.Value).</p>
-            <SkillRanking Skills="_trends.Skills" />
+            <SkillRanking Skills="_trends.Skills" Active="@_active" OnActive="s => _active = s" />
             <p class="footnote">A skill counts when it appears in the title or description, including an employer's standard text.</p>
         </section>
 
@@ -77,6 +87,8 @@ else
     private Trends? _trends;
     private Salary? _salary;
     private bool _error;
+    private string? _active;
+    private static readonly IReadOnlyList<SkillTrend> Empty = [];
     private CancellationTokenSource? _cts;
 
     protected override async Task OnInitializedAsync()

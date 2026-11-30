@@ -15,7 +15,7 @@
     <tbody>
         @foreach (var s in Skills)
         {
-            <tr>
+            <tr class="@(s.Skill == Active ? "active" : "")" @onmouseenter="() => OnActive.InvokeAsync(s.Skill)" @onmouseleave="() => OnActive.InvokeAsync(null)">
                 <td class="rank">@s.Rank</td>
                 <td class="skill">@s.Skill</td>
                 <td class="barcell"><div class="bar" style="width:@Width(s.SharePct)"></div></td>
@@ -29,6 +29,9 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<SkillTrend> Skills { get; set; } = [];
+
+    [Parameter] public string? Active { get; set; }
+    [Parameter] public EventCallback<string?> OnActive { get; set; }
 
     // Bars share one scale: the top skill fills the column.
     private string Width(decimal share)
