@@ -22,6 +22,9 @@ public static class Database
     /// <summary>The login the public API uses on RDS: IAM authentication, SELECT only (see DatabaseRoles).</summary>
     public const string ApiRole = "radar_api";
 
+    /// <summary>How long the latest IAM token took to sign; null before the first. For the start-up log.</summary>
+    public static long? LastTokenMilliseconds { get; private set; }
+
     public static DbContextOptions<RadarDbContext> Options(string connectionString)
     {
         var builder = new DbContextOptionsBuilder<RadarDbContext>();
@@ -54,8 +57,14 @@ public static class Database
         var builder = new NpgsqlDataSourceBuilder(connectionString);
         var endpoint = RegionEndpoint.GetBySystemName(region);
         builder.UsePeriodicPasswordProvider(
-            async (settings, _) => await RDSAuthTokenGenerator.GenerateAuthTokenAsync(
-                endpoint, settings.Host!, settings.Port, settings.Username!),
+            async (settings, _) =>
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var token = await RDSAuthTokenGenerator.GenerateAuthTokenAsync(
+                    endpoint, settings.Host!, settings.Port, settings.Username!);
+                LastTokenMilliseconds = clock.ElapsedMilliseconds;
+                return token;
+            },
             TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(5));
         builder.UseVector();
         return builder.Build();

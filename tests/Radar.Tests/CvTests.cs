@@ -7,6 +7,7 @@ using Amazon.DynamoDBv2.Model;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Radar.Api.Endpoints;
@@ -371,6 +372,24 @@ public class CvMatchApiTests(PostgresFixture postgres)
         Assert.NotNull(limited.Headers.RetryAfter);
         // Only uploads are limited.
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Skills_are_searched_through_the_index_with_unchanged_results()
+    {
+        var connection = await postgres.NewDatabaseAsync();
+        var jobs = Enumerable.Range(0, 400).Select(i => Gold.Job($"j{i:000}", $"Engineer {i}", "Data Engineer", ["Python"],
+            $"Python and SQL work number {i} " + new string('x', i))).ToArray();
+        await using var db = new RadarDbContext(Database.Options(connection));
+        await new PostgresLoader(db, NullLogger<PostgresLoader>.Instance)
+            .LoadAsync(Gold.Snapshot("run-index", new DateOnly(2026, 11, 26), jobs), false, default);
+        var text = "Python and SQL";
+        var match = await new CvMatchService(db, new SkillDictionary(db))
+            .MatchAsync(new CvMatchRequest(text, FakeEmbeddingClient.Vector(text)), default);
+        Assert.Equal(10, match.Jobs.Count);
+        // The setting belongs to that one transaction.
+        Assert.Equal("on", (await db.Database.SqlQueryRaw<string>(
+            "SELECT current_setting('enable_seqscan') AS \"Value\"").ToListAsync()).Single());
     }
 
     [DockerFact]

@@ -112,6 +112,10 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
         var bySkills = new List<long>();
         if (cvSkills.Count > 0)
         {
+            // Common skills match a third of the postings, and the planner then scans the table, unpacking every
+            // posting's search vector (44,500 pages) instead of only the matching ones through the GIN index
+            // (13,000). In memory both are quick; from disk the scan took 3.9 s. Same rows, same order.
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL enable_seqscan = off", ct);
             // Each skill as a quoted phrase, any of them: postings naming more of them rank higher.
             var query = string.Join(" or ", cvSkills.Select(s => $"\"{s.Replace("\"", "")}\""));
             var skillsSql = $"""

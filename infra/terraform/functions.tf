@@ -208,3 +208,64 @@ resource "aws_scheduler_schedule" "export" {
     }
   }
 }
+
+# ---- Keep warm: every five minutes one real match on api (code, connection and the pages the search reads) and a
+# status call on cv. A cold pair took 11.7 s; this costs a few seconds of Lambda an hour and never calls Bedrock.
+
+locals {
+  # Any direction: the match is thrown away. The skills are the ones most CVs name.
+  warm_vector = concat([1], [for i in range(1023) : 0])
+  warm_calls = {
+    api = {
+      method = "POST"
+      path   = "/internal/cv/match"
+      body = jsonencode({
+        text   = "Python, SQL, AWS, Docker, Kubernetes, Java, JavaScript, TypeScript, React, Go, Git, LLM, Spark, Kafka"
+        vector = local.warm_vector
+      })
+    }
+    cv = { method = "GET", path = "/api/cv/status", body = "" }
+  }
+}
+
+resource "aws_scheduler_schedule" "keep_warm" {
+  #checkov:skip=CKV_AWS_297:The payload is a fixed test request; an AWS-owned key is enough.
+  for_each            = local.warm_calls
+  name                = "${var.project}-keep-warm-${each.key}"
+  schedule_expression = "rate(5 minutes)"
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_lambda_function.this[each.key].arn
+    role_arn = aws_iam_role.scheduler.arn
+    # The HTTP API event (payload 2.0) the function's host reads; see LambdaCvMatcher.Event.
+    input = jsonencode({
+      version        = "2.0"
+      routeKey       = "$default"
+      rawPath        = each.value.path
+      rawQueryString = ""
+      headers        = { "content-type" = "application/json" }
+      requestContext = {
+        routeKey   = "$default"
+        stage      = "$default"
+        requestId  = "keep-warm"
+        timeEpoch  = 0
+        domainName = "internal"
+        http = {
+          method    = each.value.method
+          path      = each.value.path
+          protocol  = "HTTP/1.1"
+          sourceIp  = "127.0.0.1"
+          userAgent = "keep-warm"
+        }
+      }
+      body            = each.value.body
+      isBase64Encoded = false
+    })
+    retry_policy {
+      maximum_retry_attempts       = 0
+      maximum_event_age_in_seconds = 60
+    }
+  }
+}

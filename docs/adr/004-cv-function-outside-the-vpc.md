@@ -47,7 +47,8 @@ the sender must state the body's SHA-256 (`x-amz-content-sha256`); the page comp
 - A parser bug triggered by a hostile PDF runs where there is no database and almost no permission.
 - Two cold starts add up on the first request after a quiet period: 21–24 s before 30 Nov 2026 (`docs/benchmark.md`).
   The api function is compiled ahead of time and runs one match while it starts, and opening the CV page wakes the cv
-  function (`GET /api/cv/status`, no model call, not counted).
+  function (`GET /api/cv/status`, no model call, not counted). A schedule also calls both every five minutes: one match
+  on api, the status on cv. It never calls Bedrock and stays in Lambda's free tier.
 - **Model calls are capped.** Every upload costs a model call (about $0.0003). Each instance answers ten uploads a
   minute, but Lambda can run several instances and an in-memory limit cannot see the others. So a DynamoDB counter
   allows 200 uploads per UTC day over all instances (about $0.06 a day at most). `cv` is outside the VPC and reaches
