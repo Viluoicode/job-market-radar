@@ -148,8 +148,9 @@ list of known ones.
 
 ## CV matching and privacy
 
-- The PDF is read in memory. Its text, with whatever personal details it contains, is sent to Amazon Bedrock
-  (ap-southeast-1) for an embedding and to the API function for the match. Neither the file nor the text is
+- The PDF is read in memory. Its latest job title and skills are sent to Amazon Bedrock (ap-southeast-1) for an
+  embedding; when no title is recognised, its text is sent instead, with whatever personal details it contains. The
+  API function receives the text to find the skills. Neither the file nor the text is
   stored or logged; what was derived from it (vector, skills, level, years, title, country) stays in memory for up to
   30 minutes.
 - Only text PDFs are read: a scanned CV (an image) is refused with a message.

@@ -113,6 +113,14 @@ public class CvReadingTests
     }
 
     [Fact]
+    public void A_cv_is_embedded_from_its_title_and_skills_or_whole_without_a_title()
+    {
+        Assert.Equal("Data Engineer\nSkills: Python, SQL", CvQuery.For("Data Engineer", ["Python", "SQL"], "whole text"));
+        Assert.Equal("Data Engineer", CvQuery.For("Data Engineer", [], "whole text"));
+        Assert.Equal("whole text", CvQuery.For(null, ["Python"], "whole text"));
+    }
+
+    [Fact]
     public void A_long_cv_is_cut_into_model_sized_pieces_at_spaces()
     {
         var text = string.Join(" ", Enumerable.Repeat("pipeline", 700));   // 6,299 characters
@@ -207,7 +215,7 @@ public class EmbeddingTests
     [Fact]
     public void The_cv_function_calls_the_api_function_with_an_http_api_event()
     {
-        var json = JsonSerializer.Serialize(LambdaCvMatcher.Event("""{"text":"x"}"""));
+        var json = JsonSerializer.Serialize(LambdaCvMatcher.Event(LambdaCvMatcher.Path, """{"text":"x"}"""));
         using var e = JsonDocument.Parse(json);
         Assert.Equal("2.0", e.RootElement.GetProperty("version").GetString());
         Assert.Equal(LambdaCvMatcher.Path, e.RootElement.GetProperty("rawPath").GetString());
@@ -349,6 +357,18 @@ public class CvMatchApiTests(PostgresFixture postgres)
     }
 
     [DockerFact]
+    public async Task The_model_gets_the_title_and_skills_not_the_name_or_contact()
+    {
+        var model = new FakeEmbeddingClient();
+        var client = await ClientAsync(model);
+        (await Upload(client, CvReadingTests.Pdf(["Alex Example", "alex@example.com", "Junior Data Engineer", "Experience",
+            "Junior Data Engineer, Sample Retail", "Jan 2025 - Present", "Python and Kafka pipelines for the sales team.",
+            "Reports and alerts for the operations team, and a small data catalogue for the analysts.",
+            "Weekly reviews with the business, and documentation of every table that was published."]))).EnsureSuccessStatusCode();
+        Assert.Equal(["Junior Data Engineer\nSkills: Kafka, Python"], model.Sent);
+    }
+
+    [DockerFact]
     public async Task The_same_file_again_costs_no_second_model_call()
     {
         var model = new FakeEmbeddingClient();
@@ -456,15 +476,18 @@ public class CvMatchApiTests(PostgresFixture postgres)
         var reply = await client.PostAsJsonAsync(LambdaCvMatcher.Path,
             new CvMatchRequest(text, FakeEmbeddingClient.Vector(text)));
         reply.EnsureSuccessStatusCode();
+        var skills = await (await client.PostAsJsonAsync(LambdaCvMatcher.SkillsPath, new CvSkillsRequest(text)))
+            .Content.ReadFromJsonAsync<string[]>();
+        Assert.Equal(["AWS", "Airflow", "Kafka", "Python", "Spark", "dbt"], skills!);
         // What Lambda returns for an HTTP API event: the body as text inside a status envelope.
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
             { statusCode = 200, body = await reply.Content.ReadAsStringAsync(), isBase64Encoded = false });
-        var match = LambdaCvMatcher.Read(new MemoryStream(payload));
+        var match = LambdaCvMatcher.Read<CvMatchResponse>(new MemoryStream(payload));
         Assert.Equal("Senior Data Engineer", match.Jobs[0].Title);
         Assert.Equal(JobLevel.Senior, match.Jobs[0].Level);
         Assert.Equal((1, 1), (match.Jobs[0].VectorRank, match.Jobs[0].KeywordRank));
         var error = JsonSerializer.SerializeToUtf8Bytes(new { statusCode = 500, body = "boom", isBase64Encoded = false });
-        Assert.Throws<InvalidOperationException>(() => LambdaCvMatcher.Read(new MemoryStream(error)));
+        Assert.Throws<InvalidOperationException>(() => LambdaCvMatcher.Read<CvMatchResponse>(new MemoryStream(error)));
     }
 
     [DockerFact]

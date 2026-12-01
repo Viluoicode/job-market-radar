@@ -9,8 +9,8 @@ namespace Radar.Api.Services;
 /// the visitor, because reading them is not reliable (docs/cv-reading.md).</summary>
 public sealed record CvPreferences(JobLevel Level = JobLevel.NotStated, double? Years = null, string? Country = null);
 
-/// <summary>What the CV function sends to the database side: the CV's text (for skills) and its vector. With
-/// <paramref name="Skills"/> given (a second look at the same CV) the text is not needed.</summary>
+/// <summary>What the CV function sends to the database side: the CV's skills and its vector. Without
+/// <paramref name="Skills"/> they are read from the text.</summary>
 public sealed record CvMatchRequest(string Text, float[] Vector, bool? Remote = null,
     IReadOnlyList<string>? Skills = null, CvPreferences? Prefer = null);
 
@@ -47,12 +47,15 @@ public sealed class CvMatchService(RadarDbContext db, SkillDictionary dictionary
     public const int Results = 10;
     public const int RrfK = 60;
 
+    /// <summary>The dictionary skills a CV names.</summary>
+    public async Task<IReadOnlyList<string>> SkillsAsync(string text, CancellationToken ct) =>
+        (await dictionary.GetAsync(ct)).Find(null, text);
+
     public async Task<CvMatchResponse> MatchAsync(CvMatchRequest request, CancellationToken ct)
     {
         if (request.Vector.Length != RadarDbContext.EmbeddingDimensions)
             throw new ArgumentException($"The vector must have {RadarDbContext.EmbeddingDimensions} dimensions.");
-        var matcher = await dictionary.GetAsync(ct);
-        var cvSkills = request.Skills ?? matcher.Find(null, request.Text);
+        var cvSkills = request.Skills ?? await SkillsAsync(request.Text, ct);
 
         var (byMeaning, bySkills) = await CandidatesAsync(request, cvSkills, ct);
         var score = new Dictionary<long, double>();
