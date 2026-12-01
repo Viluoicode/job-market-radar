@@ -1,5 +1,7 @@
-@* Week-by-week share of the top skills: up to four lines, fixed color order, legend always, end labels only where
-   they do not collide, a hover readout per week, and a table view. *@
+@* Week-by-week share of the top skills: up to four lines in a fixed color order, each named with its latest value at
+   its end, a hover readout per week, and a table view; beside it, the skills whose share moved most.
+   Only the lines are SVG, stretched to the plot. Every label is HTML placed by percentage, so text keeps its size at
+   any width. *@
 
 @if (_weeks.Count < 2)
 {
@@ -13,123 +15,208 @@
 }
 else
 {
-    <ul class="legend">
-        @for (var i = 0; i < _series.Count; i++)
-        {
-            <li><span class="key" style="background:var(--series-@(i + 1))"></span>@_series[i].Skill</li>
-        }
-    </ul>
-    <div class="chart" @onmouseleave="() => _hover = null">
-        <svg viewBox="0 0 @W @H" role="img" aria-label="Weekly share of postings for @string.Join(", ", _series.Select(s => s.Skill))">
-            <g class="grid">
-                @foreach (var t in _ticks)
-                {
-                    <line x1="@L" x2="@(W - R)" y1="@Y(t)" y2="@Y(t)" />
-                    <SvgText Class="tick" X="@(L - 8)" Y="@(Y(t) + 4)" Anchor="end" Value="@($"{t}%")" />
-                }
-            </g>
-            <line class="baseline" x1="@L" x2="@(W - R)" y1="@Y(0)" y2="@Y(0)" />
-            @for (var w = 0; w < _weeks.Count; w++)
-            {
-                <SvgText Class="tick" X="@X(w)" Y="@(H - 6)" Anchor="middle" Value="@Format.ShortDate(_weeks[w])" />
-            }
-            @if (_hover is { } h)
-            {
-                <line class="crosshair" x1="@X(h)" x2="@X(h)" y1="@T" y2="@Y(0)" />
-            }
-            @for (var i = 0; i < _series.Count; i++)
-            {
-                var color = $"var(--series-{i + 1})";
-                <polyline class="series" style="stroke:@color" points="@Points(_series[i])" />
-                var last = Last(_series[i]);
-                if (last is { } p)
-                {
-                    <circle class="dot" cx="@X(p.Week)" cy="@Y(p.Value)" r="5" style="fill:@color" />
-                    if (_labelled.Contains(i))
+    <div class="trend">
+        <div class="trend-lines">
+            <div class="chart" role="img" style="height:@(Height + Top + Bottom)px" aria-label="@Summary"
+                 @onmouseleave="() => _hover = null">
+                <div class="plot" style="inset:@(Top)px 164px @(Bottom)px 40px">
+                    @foreach (var t in _ticks)
                     {
-                        <SvgText Class="end" X="@(X(p.Week) + 10)" Y="@(Y(p.Value) + 4)" Value="@_series[i].Skill" />
+                        <div class="grid @(t == 0 ? "baseline" : "")" style="top:@N(Y(t))%"><span>@t%</span></div>
                     }
-                }
-            }
-            @* Hit areas wider than the marks: one column per week. *@
-            @for (var w = 0; w < _weeks.Count; w++)
-            {
-                var week = w;
-                <rect x="@(X(w) - ColumnWidth / 2)" y="@T" width="@ColumnWidth" height="@(Y(0) - T)" fill="transparent"
-                      @onmouseenter="() => _hover = week" />
-            }
-        </svg>
-        @if (_hover is { } hw)
-        {
-            <div class="tooltip" style="left:@Left(hw);top:8px">
-                <b>Week of @Format.ShortDate(_weeks[hw])</b>
-                @for (var i = 0; i < _series.Count; i++)
-                {
-                    var v = Value(_series[i], hw);
-                    <div><span class="key" style="background:var(--series-@(i + 1))"></span>@_series[i].Skill: @(v is null ? "no data" : Format.Pct(v.Value))</div>
-                }
+                    @for (var w = 0; w < _weeks.Count; w++)
+                    {
+                        <span class="week @Spare(_weeks.Count - 1 - w)"
+                              style="left:@N(X(w))%">@Format.ShortDate(_weeks[w])</span>
+                    }
+                    @if (_hover is { } h)
+                    {
+                        <div class="crosshair" style="left:@N(X(h))%"></div>
+                    }
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                        @for (var i = 0; i < _series.Count; i++)
+                        {
+                            <polyline class="series" style="stroke:var(--series-@(i + 1))" points="@Points(_series[i])" />
+                        }
+                    </svg>
+                    @for (var i = 0; i < _series.Count; i++)
+                    {
+                        if (Last(_series[i]) is { } p)
+                        {
+                            <span class="dot" style="left:@N(X(p.Week))%;top:@N(Y(p.Value))%;background:var(--series-@(i + 1))"></span>
+                        }
+                        if (_hover is { } at && Value(_series[i], at) is { } here)
+                        {
+                            <span class="dot" style="left:@N(X(at))%;top:@N(Y(here))%;background:var(--series-@(i + 1))"></span>
+                        }
+                    }
+                    <div class="ends">
+                        <svg width="28" height="@Height" viewBox="0 0 28 @Height">
+                            @foreach (var e in _ends)
+                            {
+                                <path d="@Leader(e)" />
+                            }
+                        </svg>
+                        @foreach (var e in _ends)
+                        {
+                            <span style="top:@N(e.LabelY)px"><i style="background:var(--series-@(e.Series + 1))"></i>@_series[e.Series].Skill <b>@Format.Pct1(e.Value)</b></span>
+                        }
+                    </div>
+                    @* Hit areas wider than the marks: one column per week. *@
+                    @for (var w = 0; w < _weeks.Count; w++)
+                    {
+                        var week = w;
+                        <div class="hit" style="left:@N(X(w) - ColumnWidth / 2)%;width:@N(ColumnWidth)%"
+                             @onmouseenter="() => _hover = week"></div>
+                    }
+                    @if (_hover is { } hw)
+                    {
+                        <div class="tooltip @(X(hw) > 50 ? "before" : "")" style="left:@N(X(hw))%">
+                            <b>Week of @Format.ShortDate(_weeks[hw])</b>
+                            @for (var i = 0; i < _series.Count; i++)
+                            {
+                                var v = Value(_series[i], hw);
+                                <div><span class="key" style="background:var(--series-@(i + 1))"></span>@_series[i].Skill: @(v is null ? "no data" : Format.Pct1(v.Value))</div>
+                            }
+                        </div>
+                    }
+                </div>
             </div>
-        }
+            <button type="button" class="linkish" @onclick="() => _table = !_table">@(_table ? "Hide the numbers" : "Show the numbers")</button>
+            @if (_table)
+            {
+                <table class="plain-table">
+                    <thead>
+                        <tr><th scope="col">Week of</th>@foreach (var s in _series) { <th scope="col">@s.Skill</th> }</tr>
+                    </thead>
+                    <tbody>
+                        @for (var w = 0; w < _weeks.Count; w++)
+                        {
+                            var week = w;
+                            <tr>
+                                <td>@Format.ShortDate(_weeks[week])</td>
+                                @foreach (var s in _series) { <td>@(Value(s, week) is { } v ? Format.Pct1(v) : "")</td> }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+
+        <div class="movers">
+            <h3>Moved most since the week before</h3>
+            @if (PostingTotal < MinPostings)
+            {
+                <p class="state">Too few postings (@Format.Count(PostingTotal)) to tell a change from chance.</p>
+            }
+            else if (_movers.Count == 0)
+            {
+                <p class="state">None of these @Skills.Count skills moved by @MinMove of a percentage point or more.</p>
+            }
+            else
+            {
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Skill</th>
+                            <th scope="col" class="num">@Format.ShortDate(_weeks[^2])</th>
+                            <th scope="col" class="num">@Format.ShortDate(_weeks[^1])</th>
+                            <th scope="col" class="num">Points</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in _movers)
+                        {
+                            <tr>
+                                <td>@m.Skill</td>
+                                <td class="num muted">@Format.Pct1(m.Before)</td>
+                                <td class="num">@Format.Pct1(m.Now)</td>
+                                <td class="num">@Format.Points(m.Now - m.Before)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            <p class="footnote">
+                @(SnapshotDate is { } day && day < _weeks[^1].AddDays(6)
+                    ? $"The week of {Format.ShortDate(_weeks[^1])} is still open, with data to {Format.ShortDate(day)}. "
+                    : "")
+                Postings joining or leaving the sample move these shares too.
+            </p>
+        </div>
     </div>
-    <button type="button" class="linkish" @onclick="() => _table = !_table">@(_table ? "Hide the numbers" : "Show the numbers")</button>
-    @if (_table)
-    {
-        <table class="plain-table">
-            <thead>
-                <tr><th scope="col">Week of</th>@foreach (var s in _series) { <th scope="col">@s.Skill</th> }</tr>
-            </thead>
-            <tbody>
-                @for (var w = 0; w < _weeks.Count; w++)
-                {
-                    var week = w;
-                    <tr>
-                        <td>@Format.ShortDate(_weeks[week])</td>
-                        @foreach (var s in _series) { <td>@(Value(s, week) is { } v ? Format.Pct(v) : "")</td> }
-                    </tr>
-                }
-            </tbody>
-        </table>
-    }
 }
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<SkillTrend> Skills { get; set; } = [];
+    [Parameter, EditorRequired] public int PostingTotal { get; set; }
+    [Parameter, EditorRequired] public DateOnly? SnapshotDate { get; set; }
 
-    private const int W = 720, H = 280, L = 44, R = 120, T = 12, B = 30;
+    private sealed record End(int Series, decimal Value, double Y, double LabelY);
+    private sealed record Mover(string Skill, decimal Before, decimal Now);
+
+    // The plot's height in pixels is fixed, so labels are kept apart in pixels.
+    private const int Height = 250, Top = 12, Bottom = 32, LabelGap = 24;
+    // One posting in 200 is half a point: below that a single posting looks like a trend.
+    private const int MinPostings = 200;
+    private const decimal MinMove = 0.2m;
+
     private List<SkillTrend> _series = [];
     private List<DateOnly> _weeks = [];
     private List<int> _ticks = [];
-    private HashSet<int> _labelled = [];
+    private List<End> _ends = [];
+    private List<Mover> _movers = [];
     private decimal _top = 10;
     private int? _hover;
     private bool _table;
 
-    private double ColumnWidth => _weeks.Count <= 1 ? W - L - R : (W - L - R) / (double)(_weeks.Count - 1);
+    private double ColumnWidth => 100.0 / Math.Max(1, _weeks.Count - 1);
+
+    private string Summary => "Weekly share of postings, latest: " +
+        string.Join(", ", _ends.Select(e => $"{_series[e.Series].Skill} {Format.Pct1(e.Value)}"));
 
     protected override void OnParametersSet()
     {
+        _hover = null;
         _series = Skills.Take(4).ToList();
         _weeks = _series.SelectMany(s => s.Weekly.Select(p => p.WeekStart)).Distinct().Order().ToList();
         var max = _series.SelectMany(s => s.Weekly).Select(p => p.Value).DefaultIfEmpty(10).Max();
-        var step = max > 40 ? 20 : max > 20 ? 10 : 5;
+        var step = max > 50 ? 20 : max > 25 ? 10 : 5;
         _top = Math.Max(step, Math.Ceiling(max / step) * step);
         _ticks = Enumerable.Range(0, (int)(_top / step) + 1).Select(i => i * step).ToList();
-
-        // End labels only where they sit at least 16px apart; the legend and the readout carry the rest.
-        _labelled = [];
-        var ends = _series.Select((s, i) => (i, y: Last(s) is { } p ? Y(p.Value) : (double?)null))
-            .Where(e => e.y is not null).OrderBy(e => e.y).ToList();
-        for (var k = 0; k < ends.Count; k++)
-        {
-            var clearAbove = k == 0 || ends[k].y - ends[k - 1].y >= 16;
-            var clearBelow = k == ends.Count - 1 || ends[k + 1].y - ends[k].y >= 16;
-            if (clearAbove && clearBelow) _labelled.Add(ends[k].i);
-        }
+        _ends = Ends();
+        _movers = _weeks.Count < 2 ? [] : Skills
+            .Select(s => (s.Skill, Before: Value(s, _weeks.Count - 2), Now: Value(s, _weeks.Count - 1)))
+            .Where(m => m.Before is not null && m.Now is not null && Math.Abs(m.Now.Value - m.Before.Value) >= MinMove)
+            .OrderByDescending(m => Math.Abs(m.Now!.Value - m.Before!.Value))
+            .Take(6)
+            .Select(m => new Mover(m.Skill, m.Before!.Value, m.Now!.Value))
+            .ToList();
     }
 
-    private double X(int week) => _weeks.Count <= 1 ? L : L + week * (W - L - R) / (double)(_weeks.Count - 1);
-    private double Y(decimal value) => T + (double)(1 - value / _top) * (H - T - B);
-    private string Left(int week) => $"min(calc({X(week) / W * 100:0.##}% + 12px), calc(100% - 170px))";
+    /// <summary>The label beside each line's end, moved just enough that none touches another; a leader joins a
+    /// moved label to its line.</summary>
+    private List<End> Ends()
+    {
+        var ends = _series.Select((s, i) => (Series: i, Last: Last(s))).Where(e => e.Last is not null)
+            .Select(e => (e.Series, e.Last!.Value.Value, At: Y(e.Last.Value.Value) / 100 * Height))
+            .OrderBy(e => e.At).ToList();
+        var y = ends.Select(e => e.At).ToArray();
+        for (var k = 1; k < y.Length; k++) y[k] = Math.Max(y[k], y[k - 1] + LabelGap);
+        // Past the baseline: move back up, pushing the ones above.
+        for (var k = y.Length - 1; k >= 0; k--)
+            y[k] = Math.Min(y[k], k == y.Length - 1 ? Height : y[k + 1] - LabelGap);
+        return ends.Select((e, k) => new End(e.Series, e.Value, e.At, y[k])).ToList();
+    }
+
+    /// <summary>Which dates give way on a narrow chart, counting back from the latest week.</summary>
+    private string Spare(int back) => _weeks.Count <= 3 || back % 4 == 0 ? "" : back % 2 == 0 ? "spare" : "spare-first";
+
+    private static string Leader(End e) => $"M8 {N(e.Y)}L14 {N(e.Y)}L22 {N(e.LabelY)}L28 {N(e.LabelY)}";
+
+    private double X(int week) => _weeks.Count <= 1 ? 0 : week * 100.0 / (_weeks.Count - 1);
+    private double Y(decimal value) => (double)(1 - value / _top) * 100;
+    private static string N(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private decimal? Value(SkillTrend s, int week) => s.Weekly.FirstOrDefault(p => p.WeekStart == _weeks[week])?.Value;
 
@@ -142,5 +229,5 @@ else
 
     private string Points(SkillTrend s) => string.Join(" ", Enumerable.Range(0, _weeks.Count)
         .Where(w => Value(s, w) is not null)
-        .Select(w => FormattableString.Invariant($"{X(w):0.#},{Y(Value(s, w)!.Value):0.#}")));
+        .Select(w => $"{N(X(w))},{N(Y(Value(s, w)!.Value))}"));
 }
