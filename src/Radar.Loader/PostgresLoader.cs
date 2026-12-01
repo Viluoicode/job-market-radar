@@ -49,9 +49,14 @@ public sealed class PostgresLoader(RadarDbContext db, ILogger<PostgresLoader> lo
         await UpsertSkillsAsync(conn, gold, ct);
         await CopyJobsAsync(conn, gold.Jobs, ct);
         var (inserted, updated) = await UpsertJobsAsync(conn, p.SnapshotDate, ct);
-        var deactivated = await ExecAsync(conn,
-            "UPDATE jobs SET is_active = false WHERE is_active AND last_snapshot_date < @day",
-            ct, ("day", p.SnapshotDate));
+        // Absent from this snapshot, not merely last seen before its day: a day can have more than one run, and
+        // 413 postings the second run of 30 Nov 2026 no longer listed stayed open. Forcing an older day leaves
+        // what a newer day has seen.
+        var deactivated = await ExecAsync(conn, """
+            UPDATE jobs j SET is_active = false
+            WHERE j.is_active AND j.last_snapshot_date <= @day
+              AND NOT EXISTS (SELECT 1 FROM stage_jobs s WHERE s.gold_job_id = j.gold_job_id)
+            """, ct, ("day", p.SnapshotDate));
         var jobSkills = await ReplaceJobSkillsAsync(conn, ct);
         var trendRows = await ReplaceTrendsAsync(conn, gold.SkillDemand, ct);
         var roleRows = await ReplaceRoleDemandAsync(conn, gold.RoleDemand, ct);
