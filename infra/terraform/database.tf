@@ -30,6 +30,10 @@ resource "aws_db_parameter_group" "main" {
     name  = "log_min_duration_statement"
     value = "1000" # log statements slower than 1 s
   }
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0" # without their values: a CV match's parameters are the CV's vector and skills, which are never stored
+  }
 }
 
 resource "aws_db_instance" "main" {
