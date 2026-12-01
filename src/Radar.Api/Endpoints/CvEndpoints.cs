@@ -45,7 +45,8 @@ public static class CvEndpoints
             .RequireRateLimiting(RateLimit)
             .WithSummary("Match a PDF CV against open postings")
             .WithDescription("Body: the PDF itself (Content-Type: application/pdf, at most 2 MB). The file is read in " +
-                             "memory; its text goes to Amazon Bedrock for an embedding. Neither is stored.");
+                             "memory; its latest job title and skills (its text, when no title is recognised) go to Amazon " +
+                             "Bedrock for an embedding. Neither the file nor the text is stored.");
     }
 
     /// <summary>Costs nothing and counts nothing: the CV page calls it on opening, so the function has started
@@ -60,6 +61,9 @@ public static class CvEndpoints
     /// <summary>The database half, called by the CV function through Lambda Invoke. Not routed by CloudFront.</summary>
     public static void MapInternalCv(this IEndpointRouteBuilder app)
     {
+        app.MapPost(LambdaCvMatcher.SkillsPath, async (CvSkillsRequest request, CvMatchService service, CancellationToken ct) =>
+                TypedResults.Ok(await service.SkillsAsync(request.Text, ct)))
+            .ExcludeFromDescription();
         app.MapPost(LambdaCvMatcher.Path, async (CvMatchRequest request, CvMatchService service, CancellationToken ct) =>
                 TypedResults.Ok(await service.MatchAsync(request, ct)))
             .ExcludeFromDescription();
@@ -88,7 +92,7 @@ public static class CvEndpoints
         // and its text are not kept, only what was derived from them.
         var key = $"cv:{Convert.ToHexString(SHA256.HashData(pdf))}";
         if (cache.TryGetValue(key, out CvReading? seen) && seen is not null)
-            return TypedResults.Ok(await MatchAsync(seen, ""));
+            return TypedResults.Ok(await MatchAsync(seen));
 
         string text;
         try
@@ -99,6 +103,9 @@ public static class CvEndpoints
         {
             return TypedResults.Problem(ex.Message, statusCode: 400);
         }
+
+        var profile = CvProfileReader.Read(text, DateOnly.FromDateTime(DateTime.UtcNow));
+        var skills = await matcher.SkillsAsync(text, ct);
 
         // Counted last, so a refused or repeated file takes nothing, and before the model call, so a failed call
         // still counts. No counter, no call: an outage must not open the cap.
@@ -111,7 +118,7 @@ public static class CvEndpoints
                     ((int)Math.Ceiling(budget.UntilReset.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
                 return TypedResults.Problem("Today's CV matches are used up. It opens again at 00:00 UTC.", statusCode: 429);
             }
-            vector = await embedder.EmbedAsync(text, ct);
+            vector = await embedder.EmbedAsync(CvQuery.For(profile.Title, skills, text), ct);
         }
         catch (AmazonServiceException ex)
         {
@@ -119,21 +126,21 @@ public static class CvEndpoints
             logs.CreateLogger("Radar.Cv").LogError("Counting or embedding the CV failed: {Error} {Message}", ex.ErrorCode, ex.Message);
             return TypedResults.Problem("CV matching is not available right now. Try again in a minute.", statusCode: 503);
         }
-        var reading = new CvReading(vector, CvProfileReader.Read(text, DateOnly.FromDateTime(DateTime.UtcNow)), null);
-        var result = await MatchAsync(reading, text);
-        cache.Set(key, reading with { Skills = result.CvSkills }, TimeSpan.FromMinutes(30));
+        var reading = new CvReading(vector, profile, skills);
+        var result = await MatchAsync(reading);
+        cache.Set(key, reading, TimeSpan.FromMinutes(30));
         return TypedResults.Ok(result);
 
-        async Task<CvMatchResponse> MatchAsync(CvReading cv, string cvText)
+        async Task<CvMatchResponse> MatchAsync(CvReading cv)
         {
             // What the visitor sets wins over what was read; an empty country means anywhere.
             var prefer = new CvPreferences(level ?? cv.Profile.Level, years,
                 country is null ? cv.Profile.Country : country.Length == 0 ? null : country);
-            var match = await matcher.MatchAsync(new CvMatchRequest(cvText, cv.Vector, remote, cv.Skills, prefer), ct);
+            var match = await matcher.MatchAsync(new CvMatchRequest("", cv.Vector, remote, cv.Skills, prefer), ct);
             return match with { Profile = cv.Profile, Applied = prefer, Countries = CvProfileReader.Countries };
         }
     }
 
     /// <summary>What is kept in memory for 30 minutes per file: no text, no name.</summary>
-    private sealed record CvReading(float[] Vector, CvProfile Profile, IReadOnlyList<string>? Skills);
+    private sealed record CvReading(float[] Vector, CvProfile Profile, IReadOnlyList<string> Skills);
 }

@@ -54,6 +54,19 @@ public static partial class CvText
     private static partial Regex Spaces();
 }
 
+/// <summary>The text a CV is embedded from.</summary>
+public static class CvQuery
+{
+    /// <summary>
+    /// The latest job title and the skills, the shape a posting's text starts with. A whole CV is mostly employers,
+    /// schools and contact lines, and its nearest postings were those with a long company introduction: a recruiter
+    /// and a vice president among the 25 nearest to a data engineer (ADR 003). Only a CV without a recognised title
+    /// is embedded whole.
+    /// </summary>
+    public static string For(string? title, IReadOnlyList<string> skills, string text) =>
+        title is null ? text : skills.Count == 0 ? title : $"{title}\nSkills: {string.Join(", ", skills)}";
+}
+
 /// <summary>The CV as one query vector: up to five chunks of the model's input size, averaged.</summary>
 public sealed class CvEmbedder(IEmbeddingClient client)
 {
@@ -83,46 +96,60 @@ public sealed class CvEmbedder(IEmbeddingClient client)
     }
 }
 
+public sealed record CvSkillsRequest(string Text);
+
 /// <summary>Runs the database half of a CV match.</summary>
 public interface ICvMatcher
 {
+    /// <summary>The dictionary skills a CV names (the dictionary is in the database).</summary>
+    Task<IReadOnlyList<string>> SkillsAsync(string text, CancellationToken ct);
+
     Task<CvMatchResponse> MatchAsync(CvMatchRequest request, CancellationToken ct);
 }
 
 /// <summary>Local and tests: one process holds both halves.</summary>
 public sealed class InProcessCvMatcher(CvMatchService service) : ICvMatcher
 {
+    public Task<IReadOnlyList<string>> SkillsAsync(string text, CancellationToken ct) => service.SkillsAsync(text, ct);
+
     public Task<CvMatchResponse> MatchAsync(CvMatchRequest request, CancellationToken ct) => service.MatchAsync(request, ct);
 }
 
 /// <summary>
 /// On AWS the CV function runs outside the VPC (it calls Bedrock) and the database is private, so it invokes
-/// the API function directly with an HTTP API event for <c>/internal/cv/match</c>. CloudFront routes nothing to
+/// the API function directly with an HTTP API event for a path under <c>/internal/cv</c>. CloudFront routes nothing to
 /// <c>/internal</c>, so only a caller allowed to invoke the function can reach it (ADR 004).
 /// </summary>
 public sealed class LambdaCvMatcher(IAmazonLambda lambda, string functionName) : ICvMatcher
 {
     public const string Path = "/internal/cv/match";
+    public const string SkillsPath = "/internal/cv/skills";
     // Same shape as the API writes: camelCase, enums as text.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public async Task<CvMatchResponse> MatchAsync(CvMatchRequest request, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> SkillsAsync(string text, CancellationToken ct) =>
+        Read<List<string>>(await InvokeAsync(SkillsPath, new CvSkillsRequest(text), ct));
+
+    public async Task<CvMatchResponse> MatchAsync(CvMatchRequest request, CancellationToken ct) =>
+        Read<CvMatchResponse>(await InvokeAsync(Path, request, ct));
+
+    private async Task<Stream> InvokeAsync(string path, object request, CancellationToken ct)
     {
         var response = await lambda.InvokeAsync(new InvokeRequest
         {
             FunctionName = functionName,
-            Payload = JsonSerializer.Serialize(Event(JsonSerializer.Serialize(request, Json))),
+            Payload = JsonSerializer.Serialize(Event(path, JsonSerializer.Serialize(request, Json))),
         }, ct);
         if (response.FunctionError is { } error)
             throw new InvalidOperationException($"The API function failed: {error}");
-        return Read(response.Payload);
+        return response.Payload;
     }
 
-    /// <summary>The match inside the function's HTTP API reply.</summary>
-    public static CvMatchResponse Read(Stream payload)
+    /// <summary>The body inside the function's HTTP API reply.</summary>
+    public static T Read<T>(Stream payload)
     {
         using var reply = JsonDocument.Parse(payload);
         var status = reply.RootElement.GetProperty("statusCode").GetInt32();
@@ -131,16 +158,15 @@ public sealed class LambdaCvMatcher(IAmazonLambda lambda, string functionName) :
             body = Encoding.UTF8.GetString(Convert.FromBase64String(body));
         if (status != 200)
             throw new InvalidOperationException($"The API function answered {status}: {body[..Math.Min(body.Length, 300)]}");
-        return JsonSerializer.Deserialize<CvMatchResponse>(body, Json)
-               ?? throw new InvalidDataException("Empty match response.");
+        return JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Empty reply.");
     }
 
     /// <summary>An API Gateway HTTP API (payload 2.0) event, the format the API function's host reads.</summary>
-    public static object Event(string body) => new Dictionary<string, object>
+    public static object Event(string path, string body) => new Dictionary<string, object>
     {
         ["version"] = "2.0",
         ["routeKey"] = "$default",
-        ["rawPath"] = Path,
+        ["rawPath"] = path,
         ["rawQueryString"] = "",
         ["headers"] = new Dictionary<string, string> { ["content-type"] = "application/json" },
         ["requestContext"] = new Dictionary<string, object>
@@ -152,7 +178,7 @@ public sealed class LambdaCvMatcher(IAmazonLambda lambda, string functionName) :
             ["domainName"] = "internal",
             ["http"] = new Dictionary<string, string>
             {
-                ["method"] = "POST", ["path"] = Path, ["protocol"] = "HTTP/1.1", ["sourceIp"] = "127.0.0.1",
+                ["method"] = "POST", ["path"] = path, ["protocol"] = "HTTP/1.1", ["sourceIp"] = "127.0.0.1",
                 ["userAgent"] = "radar-cv",
             },
         },

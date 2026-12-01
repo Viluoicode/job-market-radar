@@ -123,6 +123,7 @@ public sealed class FakeEmbeddingClient : IEmbeddingClient
     public int Calls;
     public int Texts;
     public bool Fail;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<string> Sent = new();
 
     public string Model => "fake-bag-of-words";
 
@@ -131,6 +132,7 @@ public sealed class FakeEmbeddingClient : IEmbeddingClient
         if (Fail) throw new Amazon.Runtime.AmazonServiceException("throttled");
         Interlocked.Increment(ref Calls);
         Interlocked.Add(ref Texts, texts.Count);
+        foreach (var text in texts) Sent.Enqueue(text);
         return Task.FromResult(texts.Select(Vector).ToArray());
     }
 

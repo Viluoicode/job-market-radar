@@ -17,16 +17,18 @@ The API package is deployed twice:
 
 ```
 browser ─ POST PDF ─► CloudFront /api/cv/* ─► "cv"  (outside the VPC)
-                                               PDF → text → Bedrock → vector
-                                               │ lambda:InvokeFunction, POST /internal/cv/match {text, vector}
+                                               PDF → text → skills (api) → Bedrock → vector
+                                               │ lambda:InvokeFunction, POST /internal/cv/skills {text}
+                                               │ lambda:InvokeFunction, POST /internal/cv/match {skills, vector}
                                                ▼
                                              "api" (in the VPC) ─► Postgres (SELECT only) ─► ranking, skill gap
 ```
 
 - `cv` (`Radar__Mode=cv`) reads the PDF and calls Bedrock. It registers no database. Its role may invoke one Bedrock
   model and one function, nothing else.
-- `api` (`Radar__Mode=api`) gains `POST /internal/cv/match`. `cv` calls it with a Lambda invoke that carries an HTTP
-  API event, so the same ASP.NET Core routing, JSON and tests apply.
+- `api` (`Radar__Mode=api`) gains `POST /internal/cv/match` and, since 1 Dec 2026, `POST /internal/cv/skills`: the
+  skills are part of what is embedded (ADR 003), and the dictionary is in the database. `cv` calls them with a Lambda
+  invoke that carries an HTTP API event, so the same ASP.NET Core routing, JSON and tests apply.
 - Locally one process does both halves (`Radar__Mode=all`).
 
 **Why the internal endpoint is not public.** The function URL accepts only requests signed by this distribution.
@@ -34,7 +36,8 @@ CloudFront sends only `/api/*` and `/health` to `api`, and only with GET, HEAD a
 The one CloudFront path that accepts POST, `/api/cv/*`, goes to `cv`, which does not have the endpoint. If it were
 reached anyway, it only reads public postings.
 
-**What happens to a CV.** Read in memory, at most 2 MB and 10 pages; the text goes to Bedrock and to `api`. Neither the
+**What happens to a CV.** Read in memory, at most 2 MB and 10 pages; the text goes to `api`
+for its skills, and the latest job title with the skills to Bedrock (the text, when no title is recognised). Neither the
 file nor the text is stored or logged. What was derived from it (vector, skill names, level, years, title, country) stays
 in the instance's memory for up to 30 minutes under the file's SHA-256, so a repeat or a corrected level needs no second
 model call. The database logs slow statements without their parameter values (`log_parameter_max_length = 0`), which

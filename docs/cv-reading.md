@@ -1,14 +1,14 @@
 # What is read from a CV, and how well
 
-A CV is used in three ways. The first two treat it as one text; the third reads fields with rules
-(`src/Radar.Domain/CvProfile.cs`), in English and Vietnamese.
+Fields are read with rules (`src/Radar.Domain/CvProfile.cs`), in English and Vietnamese; skills with the pipeline's
+dictionary.
 
 | From the CV | Used for |
 | --- | --- |
-| The first 10,000 characters or so, as one vector | The 50 postings closest in meaning |
+| The latest job title and the skills, as one vector (without a title: the first 10,000 characters or so) | The 50 postings closest in meaning |
 | The pipeline's 83 skills named in the first 20,000 characters | The 50 best full-text matches, matched and missing skills |
 | Level and country | Moving postings up or down |
-| Years of work, latest job title | Shown only; years count when the visitor types them |
+| Years of work | Shown only; they count when the visitor types them |
 
 Nothing here is a probability. The score orders postings; it is not a percentage of fit. The name, contact details and
 employers are not read. What is read is shown on the page and can be corrected, which costs no second model call.
@@ -42,7 +42,7 @@ scored **once, before anything was changed for them**:
 | --- | ---: | ---: | ---: | --- |
 | Level | 15 | 0 | 1 | Moves postings |
 | Country | 12 | 0 | 4 | Moves postings |
-| Latest title | 10 | 2 | 4 | Shown only |
+| Latest title | 10 | 2 | 4 | Shown; since 1 Dec 2026 part of the vector |
 | Years of work | 2 | 13 | 1 | Not used unless typed |
 
 The years were then made quieter, because a wrong number is worse than none: a stated number counts only in the opening
@@ -55,6 +55,8 @@ pipeline's dictionary (RabbitMQ, CSS, HTML, Storybook, MLflow, Amazon S3).
 
 ## Known limits
 
+- A wrongly read title (2 of the 16 hard CVs) now pulls the closest postings with it. The page shows the title but does
+  not let it be corrected.
 - No real CV has been used. The numbers describe invented text, mostly one column.
 - Columns that a PDF mixes into one line, scanned CVs (refused), and languages other than English and Vietnamese.
 - "No experience with Java" counts as Java, and a skill mentioned once weighs as much as the main one.
