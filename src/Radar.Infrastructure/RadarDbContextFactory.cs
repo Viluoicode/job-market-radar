@@ -59,6 +59,9 @@ public static class Database
         // Npgsql 10 tries Kerberos (GSS) encryption before TLS, and RDS here has no Kerberos. TLS is required either
         // way. It did not shorten the slow first connection on Lambda (5 to 6 s, see docs/benchmark.md).
         builder.ConnectionStringBuilder.GssEncryptionMode = GssEncryptionMode.Disable;
+        // Npgsql replaces a connection after an hour, and a new one costs about 5 s here, so every instance answered one
+        // request an hour in 6 s (30 Nov 2026). A token is checked at sign-in only, so an open connection outlives it.
+        builder.ConnectionStringBuilder.ConnectionLifetime = 0;
         var endpoint = RegionEndpoint.GetBySystemName(region);
         builder.UsePeriodicPasswordProvider(
             async (settings, _) =>

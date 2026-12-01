@@ -12,6 +12,12 @@ public static class Format
 
     public static string Pct(decimal value) => value.ToString(value >= 10 ? "0" : "0.#", C) + "%";
 
+    /// <summary>Always one decimal, where a change of a few tenths is the point: 12.8% to 12.5%.</summary>
+    public static string Pct1(decimal value) => value.ToString("0.0", C) + "%";
+
+    /// <summary>The signed difference of two percentages, with a true minus sign.</summary>
+    public static string Points(decimal value) => (value < 0 ? "\u2212" : "+") + Math.Abs(value).ToString("0.0", C);
+
     public static string Date(DateOnly value) => value.ToString("d MMM yyyy", C);
 
     public static string Date(DateTimeOffset value) => value.UtcDateTime.ToString("d MMM yyyy", C);

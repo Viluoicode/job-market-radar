@@ -47,7 +47,11 @@ public sealed class JobSearchService(RadarDbContext db)
         }
 
         var total = await jobs.CountAsync(ct);
-        var items = await ordered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+        // The page's ids first. In one query Postgres cut the excerpt of every match before sorting, so it unpacked
+        // every description to show 20: 8 s when they were not in memory (1 Dec 2026).
+        var ids = await ordered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(j => j.Id).ToListAsync(ct);
+        var found = await db.Jobs.AsNoTracking().Where(j => ids.Contains(j.Id))
             .Select(j => new
             {
                 j.Id, j.Title, j.Company, j.Location, j.IsRemote, j.Role, j.Level,
@@ -56,6 +60,7 @@ public sealed class JobSearchService(RadarDbContext db)
                 Excerpt = j.Description == null ? "" : j.Description.Substring(0, ExcerptLength),
             })
             .ToListAsync(ct);
+        var items = found.OrderBy(j => ids.IndexOf(j.Id));
         return new JobPage(query.Page, query.PageSize, total, items.Select(j => new JobItem(j.Id, j.Title, j.Company,
             j.Location, j.IsRemote, j.Role, j.Level, j.Skills, j.SalaryMin, j.SalaryMax, j.SalaryCurrency,
             j.SalaryInterval, j.ApplyUrl, j.Source, j.LastSeenAt, j.Excerpt)).ToList());
