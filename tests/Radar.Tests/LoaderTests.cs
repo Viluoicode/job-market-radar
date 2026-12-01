@@ -98,6 +98,32 @@ public class LoaderTests(PostgresFixture postgres)
     }
 
     [DockerFact]
+    public async Task A_second_run_on_the_same_day_closes_what_it_no_longer_lists()
+    {
+        var connection = await postgres.NewDatabaseAsync();
+        await Load(connection, First());
+
+        // 30 Nov 2026 had two runs: 413 postings the second no longer listed stayed open.
+        var second = Gold.Snapshot("run-1b", Day1,
+            Gold.Job("a", "Senior Data Engineer", "Data Engineer", ["Python", "SQL", "Spark"], salaryMin: 150000, salaryMax: 190000),
+            Gold.Job("d", "ML Engineer", "ML / AI Engineer", ["Python", "PyTorch"]));
+        var result = await Load(connection, second);
+        Assert.Equal((1, 0, 1, 2), (result.Inserted, result.Updated, result.Unchanged, result.Deactivated));
+        await using (var db = new RadarDbContext(Database.Options(connection)))
+            Assert.Equal(["a", "d"], await db.Jobs.Where(j => j.IsActive).Select(j => j.GoldJobId).Order().ToListAsync());
+
+        // Listed again: open again. Forcing an older day closes nothing a newer day has seen.
+        await Load(connection, Gold.Snapshot("run-2", Day2,
+            Gold.Job("a", "Senior Data Engineer", "Data Engineer", ["Python"], seen: Day2),
+            Gold.Job("b", "Data Engineer", "Data Engineer", ["Python"], seen: Day2)));
+        var older = await Load(connection, Gold.Snapshot("run-0", Day1,
+            Gold.Job("a", "Senior Data Engineer", "Data Engineer", ["Python"])), force: true);
+        Assert.Equal(0, older.Deactivated);
+        await using var check = new RadarDbContext(Database.Options(connection));
+        Assert.Equal(["a", "b"], await check.Jobs.Where(j => j.IsActive).Select(j => j.GoldJobId).Order().ToListAsync());
+    }
+
+    [DockerFact]
     public async Task Vectors_missing_from_the_first_export_of_a_run_are_completed_by_the_next()
     {
         var connection = await postgres.NewDatabaseAsync();
